@@ -1,5 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
 import { get, getDatabase, push, ref, remove, set } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
+import { getToken, initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app-check.js";
 
 const FIREBASE_DB_ROOT_PATH = "wms/consignee";
 const CONSIGNEE_ROW_NODE_KEYS = ["재고목록", "반입일_BL_품목"];
@@ -107,9 +109,31 @@ function escapeHtml(value) {
 		.replace(/'/g, "&#39;");
 }
 
-function initFirebaseDatabase() {
+const APP_CHECK_SITE_KEY = "6LeewTIuAAAAAJ5mLaHGzGicmQ1hJSYppoKbjsyL";
+const APP_CHECK_LOCAL_DEBUG_TOKEN = "F3641E63-63CB-4C2D-8DEB-49C10EA4B540";
+
+let firebaseAuth = null;
+let firebaseAppCheck = null;
+
+async function initFirebaseDatabase() {
 	const firebaseApp = initializeApp(firebaseConfig);
+	if (["localhost", "127.0.0.1"].includes(location.hostname)) {
+		self.FIREBASE_APPCHECK_DEBUG_TOKEN = APP_CHECK_LOCAL_DEBUG_TOKEN;
+	}
+	firebaseAppCheck = initializeAppCheck(firebaseApp, {
+		provider: new ReCaptchaV3Provider(APP_CHECK_SITE_KEY),
+		isTokenAutoRefreshEnabled: true
+	});
+	firebaseAuth = getAuth(firebaseApp);
+	await signInAnonymously(firebaseAuth);
 	state.database = getDatabase(firebaseApp);
+}
+
+async function fetchDatabaseRest(path) {
+	const idToken = await firebaseAuth.currentUser.getIdToken();
+	const appCheckToken = (await getToken(firebaseAppCheck, false)).token;
+	const url = `${firebaseConfig.databaseURL}/${path}.json?shallow=true&auth=${encodeURIComponent(idToken)}`;
+	return fetch(url, { cache: "no-store", headers: { "X-Firebase-AppCheck": appCheckToken } });
 }
 
 function getVisibleColumnIndexes() {
@@ -429,12 +453,26 @@ function syncDateLabel(dateInput) {
 	labelEl.textContent = dateInput.value || labelEl.dataset.defaultLabel;
 }
 
+function buildBlFieldHtml(label, value) {
+	return `
+				<div class="row-edit-field bl-field">
+					<span class="row-edit-label">${escapeHtml(label)}</span>
+					<div class="bl-input-controls">
+						<input type="text" class="row-edit-input" data-key="bl" value="${escapeHtml(value)}">
+						<button type="button" class="bl-extract-button">추출</button>
+					</div>
+				</div>`;
+}
+
 function buildScheduleFieldHtml(key, label, value) {
 	if (key === "spec") {
 		return buildSpecFieldHtml(label, value);
 	}
 	if (key === "date") {
 		return buildDateFieldHtml(label, value);
+	}
+	if (key === "bl") {
+		return buildBlFieldHtml(label, value);
 	}
 	if (key === "consignee" || key === "description") {
 		return buildSelectInputHtml(label, key, value, getScheduleFieldOptions(key));
@@ -682,8 +720,7 @@ async function loadSheetNamesFromDatabase() {
 		throw new Error("Firebase Database 초기화 실패");
 	}
 
-	const rootUrl = `${firebaseConfig.databaseURL}/${FIREBASE_DB_ROOT_PATH}.json?shallow=true`;
-	const response = await fetch(rootUrl, { cache: "no-store" });
+	const response = await fetchDatabaseRest(FIREBASE_DB_ROOT_PATH);
 	if (!response.ok) {
 		throw new Error("시트 목록 조회에 실패했습니다.");
 	}
@@ -926,7 +963,7 @@ function buildYearOptionsHtml() {
 }
 
 async function loadScheduleYears() {
-	const response = await fetch(`${firebaseConfig.databaseURL}/${INCARGO_ROOT_PATH}.json?shallow=true`, { cache: "no-store" });
+	const response = await fetchDatabaseRest(INCARGO_ROOT_PATH);
 	if (!response.ok) {
 		throw new Error("년도 목록 조회에 실패했습니다.");
 	}
@@ -949,7 +986,7 @@ function collectScheduleRecords(node, path, records = []) {
 }
 
 async function loadScheduleMonths(year) {
-	const response = await fetch(`${firebaseConfig.databaseURL}/${INCARGO_ROOT_PATH}/${year}.json?shallow=true`, { cache: "no-store" });
+	const response = await fetchDatabaseRest(`${INCARGO_ROOT_PATH}/${year}`);
 	if (!response.ok) {
 		throw new Error("월 목록 조회에 실패했습니다.");
 	}
@@ -1968,7 +2005,7 @@ function renderMessage(message) {
 
 async function loadWorkbook() {
 	try {
-		initFirebaseDatabase();
+		await initFirebaseDatabase();
 	} catch (error) {
 		renderMessage(error.message || "Firebase 초기화 중 오류가 발생했습니다.");
 		return;

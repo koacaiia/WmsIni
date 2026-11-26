@@ -427,6 +427,32 @@ tbody tr {
   min-width: 0;
 }
 
+.bl-input-controls {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bl-input-controls .row-edit-input {
+  min-width: 0;
+}
+
+.bl-extract-button {
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid #5b8fd6;
+  border-radius: 4px;
+  background: #fff;
+  color: #2d5ea8;
+  font: inherit;
+  font-size: 10.4px;
+  cursor: pointer;
+}
+
 .row-edit-select {
   flex: 1 1 auto;
   min-width: 0;
