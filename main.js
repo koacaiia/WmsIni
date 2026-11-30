@@ -465,6 +465,7 @@ function buildBlFieldHtml(label, value) {
 }
 
 const CARGO_TRACKING_PROXY_URL = "https://asia-northeast3-fine-bondedwarehouse.cloudfunctions.net/cargoTracking";
+const CONTAINER_INFO_PROXY_URL = "https://asia-northeast3-fine-bondedwarehouse.cloudfunctions.net/containerInfo";
 
 const CARGO_TRACKING_LABELS = {
 	mblNo: "B/L번호(마스터)",
@@ -556,6 +557,37 @@ const CARGO_YEAR_DIALOG_STYLE = `
 `;
 document.head.insertAdjacentHTML("beforeend", `<style>${CARGO_YEAR_DIALOG_STYLE}</style>`);
 
+function buildCargoPrefill(xmlText, blNo) {
+	const xml = new DOMParser().parseFromString(xmlText, "application/xml");
+	const block = xml.getElementsByTagName("cargCsclPrgsInfoQryVo")[0] ?? xml.documentElement;
+	const pick = (...tagNames) => {
+		for (const tagName of tagNames) {
+			const text = block.getElementsByTagName(tagName)[0]?.textContent.trim();
+			if (text) {
+				return text;
+			}
+		}
+		return "";
+	};
+	return {
+		bl: blNo,
+		container: pick("cntrNo"),
+		description: pick("prnm", "prnM")
+	};
+}
+
+async function fetchCargoTrackingXml(blNo, blYy = "") {
+	if (!blNo) {
+		throw new Error("BL 번호를 입력해 주세요.");
+	}
+	const yearParam = blYy ? `&blYy=${encodeURIComponent(blYy)}` : "";
+	const response = await fetch(`${CARGO_TRACKING_PROXY_URL}?blNo=${encodeURIComponent(blNo)}${yearParam}`);
+	if (!response.ok) {
+		throw new Error(`API 응답 오류 (${response.status})`);
+	}
+	return response.text();
+}
+
 async function openCargoTrackingWindow(blNo, blYy = "") {
 	const win = window.open("", "_blank");
 	if (!win) {
@@ -566,19 +598,13 @@ async function openCargoTrackingWindow(blNo, blYy = "") {
 	win.document.head.innerHTML = `<meta charset="utf-8"><style>${CARGO_TRACKING_STYLE}</style>`;
 	win.document.body.innerHTML = "<p>화물진행 정보를 조회하는 중...</p>";
 	try {
-		if (!blNo) {
-			throw new Error("BL 번호를 입력해 주세요.");
-		}
-		const yearParam = blYy ? `&blYy=${encodeURIComponent(blYy)}` : "";
-		const response = await fetch(`${CARGO_TRACKING_PROXY_URL}?blNo=${encodeURIComponent(blNo)}${yearParam}`);
-		if (!response.ok) {
-			throw new Error(`API 응답 오류 (${response.status})`);
-		}
-		win.document.body.innerHTML = `<h2>화물진행 정보: ${escapeHtml(blNo)}</h2>${buildCargoTrackingResultHtml(await response.text())}`;
+		const xmlText = await fetchCargoTrackingXml(blNo, blYy);
+		win.document.body.innerHTML = `<h2>화물진행 정보: ${escapeHtml(blNo)}</h2>${buildCargoTrackingResultHtml(xmlText)}`;
 	} catch (error) {
 		win.document.body.innerHTML = `<p class="notice">${escapeHtml(error.message)}</p>`;
 	}
 }
+
 
 function askCargoTrackingYear() {
 	return new Promise((resolve) => {
@@ -615,13 +641,66 @@ function askCargoTrackingYear() {
 	});
 }
 
+async function fetchContainerInfoXml(cargMtNo) {
+	const response = await fetch(`${CONTAINER_INFO_PROXY_URL}?cargMtNo=${encodeURIComponent(cargMtNo)}`);
+	if (!response.ok) {
+		throw new Error(`컨테이너 API 응답 오류 (${response.status})`);
+	}
+	return response.text();
+}
+
+function mapContainerSpec(containerSpec) {
+	if (containerSpec.includes("22GP")) {
+		return "20FT";
+	}
+	if (containerSpec.includes("44GP")) {
+		return "40FT";
+	}
+	return "LCL";
+}
+
+function parseContainerInfo(xmlText) {
+	const xml = new DOMParser().parseFromString(xmlText, "application/xml");
+	return [...xml.getElementsByTagName("cntrQryBrkdQryVo")].map((node) => {
+		const pick = (tagName) => node.getElementsByTagName(tagName)[0]?.textContent.trim() ?? "";
+		return {
+			containerNo: pick("cntrNo"),
+			sealNo: pick("cntrSelgNo1"),
+			containerSpec: pick("cntrStszCd")
+		};
+	});
+}
+
 document.addEventListener("click", async (event) => {
 	const button = event.target.closest(".bl-extract-button");
 	if (button) {
 		const blNo = button.closest(".bl-field").querySelector('[data-key="bl"]').value.trim();
 		const blYy = await askCargoTrackingYear();
-		if (blYy) {
-			openCargoTrackingWindow(blNo, blYy);
+		if (!blYy) {
+			return;
+		}
+		try {
+			const xmlText = await fetchCargoTrackingXml(blNo, blYy);
+			const prefill = buildCargoPrefill(xmlText, blNo);
+			const cargMtNo = new DOMParser()
+				.parseFromString(xmlText, "application/xml")
+				.getElementsByTagName("cargMtNo")[0]?.textContent.trim();
+			if (cargMtNo) {
+				const containers = parseContainerInfo(await fetchContainerInfoXml(cargMtNo));
+				console.log("컨테이너 정보", containers);
+				prefill.spec = containers[0] ? mapContainerSpec(containers[0].containerSpec) : "";
+				prefill.count = containers[0]?.sealNo ?? "";
+			} else {
+				console.warn("cargMtNo를 찾지 못해 컨테이너 정보를 조회하지 않았습니다.");
+			}
+			const openOverlay = document.querySelector(".new-record-overlay");
+			if (openOverlay) {
+				applyNewRecordPrefill(openOverlay, prefill);
+			} else {
+				openNewRecordPopup(prefill);
+			}
+		} catch (error) {
+			alert(`화물진행 정보 조회 실패: ${error.message}`);
 		}
 		return;
 	}
@@ -740,13 +819,38 @@ function collectFormValues(overlay) {
 const OPTIONAL_NEW_RECORD_KEYS = new Set(["layout", "remark"]);
 const QUANTITY_KEYS = new Set(["Pqty", "incargo"]);
 
-function openNewRecordPopup() {
+function applyNewRecordPrefill(overlay, prefill) {
+	const specCode = SPEC_GROUPS[0].find((option) => option.label === prefill.spec)?.code;
+	if (specCode) {
+		const radio = overlay.querySelector(`input[name="spec-group1"][value="${specCode}"]`);
+		if (radio) {
+			radio.checked = true;
+		}
+	}
+	if (prefill.description) {
+		const descriptionToggle = overlay.querySelector('[data-key="description"]')?.parentElement.querySelector(".row-edit-toggle");
+		if (descriptionToggle) {
+			toggleSelectInput(descriptionToggle, overlay);
+		}
+	}
+	const setPrefilledValue = (key, value) => {
+		const control = overlay.querySelector(`[data-key="${key}"]`);
+		if (control && value) {
+			control.value = value;
+		}
+	};
+	setPrefilledValue("container", prefill.container);
+	setPrefilledValue("description", prefill.description);
+	setPrefilledValue("count", prefill.count);
+}
+
+function openNewRecordPopup(prefill = {}) {
 	const fieldHeaders = Array.from(app.querySelectorAll(".schedule-table thead th[data-key]"));
 	if (!fieldHeaders.length || document.querySelector(".new-record-overlay")) {
 		return;
 	}
 	const today = getTodayDateString();
-	const fieldsHtml = buildFieldsWithQuantityHtml((key) => (key === "date" ? today : ""));
+	const fieldsHtml = buildFieldsWithQuantityHtml((key) => (key === "date" ? today : (prefill[key] ?? "")));
 
 	const overlay = document.createElement("div");
 	overlay.className = "row-edit-overlay new-record-overlay";
@@ -778,6 +882,7 @@ function openNewRecordPopup() {
 	`;
 	document.body.append(overlay);
 	bindScheduleFieldEvents(overlay);
+	applyNewRecordPrefill(overlay, prefill);
 	makePopupDraggable(overlay);
 
 	const builder = overlay.querySelector(".new-list-builder");

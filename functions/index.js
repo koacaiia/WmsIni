@@ -5,18 +5,71 @@ admin.initializeApp();
 
 const UNIPASS_CARGO_TRACKING_URL =
 	"https://unipass.customs.go.kr:38010/ext/rest/cargCsclPrgsInfoQry/retrieveCargCsclPrgsInfo";
+const UNIPASS_CONTAINER_URL =
+	"https://unipass.customs.go.kr:38010/ext/rest/cntrQryBrkdQry/retrieveCntrQryBrkd";
 
 const ALLOWED_ORIGINS = new Set([
 	"http://127.0.0.1:5500",
 	"http://localhost:5500"
 ]);
 
-exports.cargoTracking = onRequest({ region: "asia-northeast3", cors: false }, async (req, res) => {
+const fetchUnipass = async (url) => {
+	let lastError;
+	for (let attempt = 1; attempt <= 3; attempt += 1) {
+		try {
+			return await fetch(url);
+		} catch (error) {
+			lastError = error;
+			console.warn(`UNIPASS request attempt ${attempt} failed`, error.cause?.code ?? error.message);
+		}
+	}
+	throw lastError;
+};
+
+const applyCors = (req, res) => {
 	const origin = req.get("origin");
 	if (origin && ALLOWED_ORIGINS.has(origin)) {
 		res.set("Access-Control-Allow-Origin", origin);
 		res.set("Vary", "Origin");
 	}
+};
+
+exports.containerInfo = onRequest({ region: "asia-northeast3", cors: false }, async (req, res) => {
+	applyCors(req, res);
+	if (req.method === "OPTIONS") {
+		res.set("Access-Control-Allow-Methods", "GET");
+		res.status(204).send("");
+		return;
+	}
+	if (req.method !== "GET") {
+		res.status(405).send("Method Not Allowed");
+		return;
+	}
+
+	const cargMtNo = String(req.query.cargMtNo ?? "").trim();
+	if (!cargMtNo) {
+		res.status(400).send("cargMtNo is required");
+		return;
+	}
+
+	try {
+		const snapshot = await admin.database().ref("reference/apiKeys/contNo").get();
+		const apiKey = String(snapshot.val() ?? "").trim();
+		if (!apiKey) {
+			res.status(500).send("contNo API key is not configured");
+			return;
+		}
+		const url = `${UNIPASS_CONTAINER_URL}?crkyCn=${encodeURIComponent(apiKey)}&cargMtNo=${encodeURIComponent(cargMtNo)}`;
+		const upstream = await fetchUnipass(url);
+		res.status(upstream.status).type("application/xml").send(await upstream.text());
+	} catch (error) {
+		console.error("containerInfo proxy failed", error);
+		res.status(502).send("UNIPASS request failed");
+	}
+});
+
+exports.cargoTracking = onRequest({ region: "asia-northeast3", cors: false }, async (req, res) => {
+	applyCors(req, res);
 	if (req.method === "OPTIONS") {
 		res.set("Access-Control-Allow-Methods", "GET");
 		res.status(204).send("");
@@ -44,7 +97,7 @@ exports.cargoTracking = onRequest({ region: "asia-northeast3", cors: false }, as
 
 		const queryUnipass = async (param) => {
 			const url = `${UNIPASS_CARGO_TRACKING_URL}?crkyCn=${encodeURIComponent(apiKey)}&blYy=${encodeURIComponent(blYy)}&${param}=${encodeURIComponent(blNo)}`;
-			const upstream = await fetch(url);
+			const upstream = await fetchUnipass(url);
 			return { status: upstream.status, xml: await upstream.text() };
 		};
 		const hasNoResult = (xml) => /<tCnt>-1<\/tCnt>|<tCnt>0<\/tCnt>/.test(xml);
