@@ -685,14 +685,17 @@ document.addEventListener("click", async (event) => {
 			const cargMtNo = new DOMParser()
 				.parseFromString(xmlText, "application/xml")
 				.getElementsByTagName("cargMtNo")[0]?.textContent.trim();
-			if (cargMtNo) {
-				const containers = parseContainerInfo(await fetchContainerInfoXml(cargMtNo));
-				console.log("컨테이너 정보", containers);
-				prefill.spec = containers[0] ? mapContainerSpec(containers[0].containerSpec) : "";
-				prefill.count = containers[0]?.sealNo ?? "";
-			} else {
+			const containers = cargMtNo
+				? parseContainerInfo(await fetchContainerInfoXml(cargMtNo))
+				: [];
+			if (!cargMtNo) {
 				console.warn("cargMtNo를 찾지 못해 컨테이너 정보를 조회하지 않았습니다.");
 			}
+			console.log("컨테이너 정보", containers);
+			prefill.containers = containers;
+			prefill.spec = containers[0] ? mapContainerSpec(containers[0].containerSpec) : "";
+			prefill.container = containers.length > 1 ? String(containers.length) : containers[0]?.containerNo ?? "";
+			prefill.count = containers.length === 1 ? containers[0].sealNo : "";
 			const openOverlay = document.querySelector(".new-record-overlay");
 			if (openOverlay) {
 				applyNewRecordPrefill(openOverlay, prefill);
@@ -842,6 +845,11 @@ function applyNewRecordPrefill(overlay, prefill) {
 	setPrefilledValue("container", prefill.container);
 	setPrefilledValue("description", prefill.description);
 	setPrefilledValue("count", prefill.count);
+	if (prefill.containers) {
+		overlay.cargoContainers = prefill.containers;
+		const saveButton = overlay.querySelector(".new-record-save");
+		saveButton.textContent = prefill.containers.length > 1 ? `${prefill.containers.length}저장` : "저장";
+	}
 }
 
 function openNewRecordPopup(prefill = {}) {
@@ -939,7 +947,17 @@ function openNewRecordPopup(prefill = {}) {
 		renderItems();
 	};
 	const saveRecords = async () => {
-		const records = items.length ? items.map((item) => item.record) : [collectForm()];
+		const cargoContainers = overlay.cargoContainers ?? [];
+		const useCargoContainers = !items.length && cargoContainers.length > 1;
+		const records = items.length
+			? items.map((item) => item.record)
+			: useCargoContainers
+				? cargoContainers.map((container) => ({
+					...collectForm(),
+					container: container.containerNo,
+					count: container.sealNo
+				}))
+				: [collectForm()];
 		const emptyLabels = new Set();
 		records.forEach((record) => {
 			fieldHeaders
@@ -961,18 +979,24 @@ function openNewRecordPopup(prefill = {}) {
 			showMessage(error);
 			return;
 		}
+		if (useCargoContainers) {
+			const list = cargoContainers
+				.map((container, index) => `${index + 1}. ${container.containerNo} / 봉인번호 ${container.sealNo || "-"} / ${container.containerSpec || "-"}`)
+				.join("\n");
+			if (!window.confirm(`총 ${cargoContainers.length}개 컨테이너를 저장합니다.\n\n${list}\n\n저장하시겠습니까?`)) {
+				return;
+			}
+		}
 
 		const saveButton = overlay.querySelector(".new-record-save");
 		saveButton.disabled = true;
 		try {
-			await Promise.all(
-				records.map((record) =>
-					set(
-						ref(state.database, buildScheduleRecordPath(record.date, record.consignee, getScheduleNodeKey(record))),
-						{ ...buildScheduleNodeValue(record), working: "" }
-					)
-				)
-			);
+			for (const record of records) {
+				await set(
+					ref(state.database, buildScheduleRecordPath(record.date, record.consignee, getScheduleNodeKey(record))),
+					{ ...buildScheduleNodeValue(record), working: "" }
+				);
+			}
 		} catch (error) {
 			saveButton.disabled = false;
 			showMessage(error.message || "저장 중 오류가 발생했습니다.");
@@ -1667,7 +1691,7 @@ function buildScheduleRecordPath(date, consignee, recordKey) {
 }
 
 function getScheduleNodeKey(record) {
-	return `${record.date}_${record.bl ?? ""}_${record.description ?? ""}_${record.count ?? ""}_Container`;
+	return `${record.date}_${record.bl ?? ""}_${record.description ?? ""}_${record.container ?? ""}_${record.count ?? ""}_Container`;
 }
 
 function buildScheduleNodeValue(record) {
