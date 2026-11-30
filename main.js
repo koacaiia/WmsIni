@@ -464,6 +464,185 @@ function buildBlFieldHtml(label, value) {
 				</div>`;
 }
 
+const CARGO_TRACKING_PROXY_URL = "https://asia-northeast3-fine-bondedwarehouse.cloudfunctions.net/cargoTracking";
+
+const CARGO_TRACKING_LABELS = {
+	mblNo: "B/L번호(마스터)",
+	hblNo: "B/L번호(하우스)",
+	blYy: "B/L년도",
+	cargNo: "화물관리번호",
+	prgsDt: "처리일시",
+	prgsStts: "진행상태",
+	csclPrgsStts: "통관진행상태",
+	shedNm: "장치장",
+	shedSgnNm: "장치장",
+	ntceInfo: "안내",
+	shipNm: "선박명",
+	vslNm: "선박명",
+	etprsNm: "업체명"
+};
+
+function cargoTrackingLabel(tagName) {
+	return CARGO_TRACKING_LABELS[tagName] || tagName;
+}
+
+function buildCargoTrackingResultHtml(xmlText) {
+	const xml = new DOMParser().parseFromString(xmlText, "application/xml");
+	const records = Array.from(xml.documentElement.children).filter((el) => el.children.length > 0);
+	if (!records.length) {
+		const notice = xml.querySelector("ntceInfo")?.textContent || "조회 결과가 없습니다.";
+		return `<p class="notice">${escapeHtml(notice)}</p>`;
+	}
+
+	const valuesByTag = new Map();
+	records.forEach((record) => {
+		Array.from(record.children).forEach((field) => {
+			if (!valuesByTag.has(field.tagName)) {
+				valuesByTag.set(field.tagName, new Set());
+			}
+			valuesByTag.get(field.tagName).add(field.textContent.trim());
+		});
+	});
+
+	const headerTags = [];
+	const columnTags = [];
+	valuesByTag.forEach((values, tagName) => {
+		if (records.length > 1 && values.size === 1) {
+			headerTags.push(tagName);
+		} else {
+			columnTags.push(tagName);
+		}
+	});
+
+	const getText = (record, tagName) => record.getElementsByTagName(tagName)[0]?.textContent.trim() ?? "";
+	const headerRecord = records[0];
+	const headerHtml = headerTags.length
+		? `<table class="cargo-header">${headerTags.map((tagName) => `<tr><th>${escapeHtml(cargoTrackingLabel(tagName))}</th><td>${escapeHtml(getText(headerRecord, tagName))}</td></tr>`).join("")}</table>`
+		: "";
+
+	const sortKey = columnTags.includes("prgsDt") ? "prgsDt" : null;
+	const sortedRecords = sortKey
+		? [...records].sort((a, b) => getText(b, sortKey).localeCompare(getText(a, sortKey)))
+		: records;
+	const columnHead = columnTags.map((tagName) => `<th>${escapeHtml(cargoTrackingLabel(tagName))}</th>`).join("");
+	const bodyRows = sortedRecords.map((record) => {
+		const cells = columnTags.map((tagName) => `<td>${escapeHtml(getText(record, tagName))}</td>`).join("");
+		return `<tr>${cells}</tr>`;
+	}).join("");
+	const progressHtml = columnTags.length
+		? `<h3>화물 진행 이력</h3><table class="cargo-progress"><thead><tr>${columnHead}</tr></thead><tbody>${bodyRows}</tbody></table>`
+		: "";
+
+	return `${headerHtml}${progressHtml}`;
+}
+
+const CARGO_TRACKING_STYLE = `
+	body { font-family: "Malgun Gothic", sans-serif; margin: 24px; color: #222; font-size: 14px; }
+	h2 { border-bottom: 2px solid #1e4e8c; padding-bottom: 6px; color: #1e4e8c; }
+	h3 { margin: 20px 0 8px; color: #1e4e8c; }
+	table { border-collapse: collapse; width: 100%; }
+	.cargo-header th { width: 180px; text-align: left; background: #eef3fa; }
+	.cargo-header th, .cargo-header td, .cargo-progress th, .cargo-progress td { border: 1px solid #c8d3e3; padding: 6px 10px; }
+	.cargo-progress thead th { background: #1e4e8c; color: #fff; text-align: center; }
+	.cargo-progress tbody tr:nth-child(even) { background: #f7f9fc; }
+	.notice { color: #b00020; }
+`;
+
+const CARGO_YEAR_DIALOG_STYLE = `
+	.cargo-year-dialog { border: 1px solid #c8d3e3; border-radius: 8px; padding: 20px 24px; min-width: 240px; }
+	.cargo-year-dialog h3 { margin: 0 0 12px; }
+	.cargo-year-select { width: 100%; padding: 6px; font-size: 14px; }
+	.cargo-year-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+`;
+document.head.insertAdjacentHTML("beforeend", `<style>${CARGO_YEAR_DIALOG_STYLE}</style>`);
+
+async function openCargoTrackingWindow(blNo, blYy = "") {
+	const win = window.open("", "_blank");
+	if (!win) {
+		alert("팝업이 차단되었습니다. 팝업을 허용해 주세요.");
+		return;
+	}
+	win.document.title = `화물진행 정보 ${blNo}`;
+	win.document.head.innerHTML = `<meta charset="utf-8"><style>${CARGO_TRACKING_STYLE}</style>`;
+	win.document.body.innerHTML = "<p>화물진행 정보를 조회하는 중...</p>";
+	try {
+		if (!blNo) {
+			throw new Error("BL 번호를 입력해 주세요.");
+		}
+		const yearParam = blYy ? `&blYy=${encodeURIComponent(blYy)}` : "";
+		const response = await fetch(`${CARGO_TRACKING_PROXY_URL}?blNo=${encodeURIComponent(blNo)}${yearParam}`);
+		if (!response.ok) {
+			throw new Error(`API 응답 오류 (${response.status})`);
+		}
+		win.document.body.innerHTML = `<h2>화물진행 정보: ${escapeHtml(blNo)}</h2>${buildCargoTrackingResultHtml(await response.text())}`;
+	} catch (error) {
+		win.document.body.innerHTML = `<p class="notice">${escapeHtml(error.message)}</p>`;
+	}
+}
+
+function askCargoTrackingYear() {
+	return new Promise((resolve) => {
+		const currentYear = new Date().getFullYear();
+		const years = [currentYear + 1, currentYear, currentYear - 1, currentYear - 2];
+		const dialog = document.createElement("dialog");
+		dialog.className = "cargo-year-dialog";
+		dialog.innerHTML = `
+			<form method="dialog">
+				<h3>조회 년도 선택</h3>
+				<select class="cargo-year-select">
+					${years.map((year) => `<option value="${year}"${year === currentYear ? " selected" : ""}>${year}년</option>`).join("")}
+				</select>
+				<div class="cargo-year-actions">
+					<button type="button" data-action="cancel">취소</button>
+					<button type="button" data-action="confirm">확인</button>
+				</div>
+			</form>`;
+		document.body.appendChild(dialog);
+		const finish = (value) => {
+			dialog.close();
+			dialog.remove();
+			resolve(value);
+		};
+		dialog.querySelector('[data-action="confirm"]').addEventListener("click", () => {
+			finish(dialog.querySelector(".cargo-year-select").value);
+		});
+		dialog.querySelector('[data-action="cancel"]').addEventListener("click", () => finish(null));
+		dialog.addEventListener("cancel", (event) => {
+			event.preventDefault();
+			finish(null);
+		});
+		dialog.showModal();
+	});
+}
+
+document.addEventListener("click", async (event) => {
+	const button = event.target.closest(".bl-extract-button");
+	if (button) {
+		const blNo = button.closest(".bl-field").querySelector('[data-key="bl"]').value.trim();
+		const blYy = await askCargoTrackingYear();
+		if (blYy) {
+			openCargoTrackingWindow(blNo, blYy);
+		}
+		return;
+	}
+
+	const cell = event.target.closest("#schedule-tbody td");
+	if (!cell) {
+		return;
+	}
+	const headerKeys = Array.from(app.querySelectorAll(".schedule-table thead th")).map((th) => th.dataset.key || "");
+	if (headerKeys[cell.cellIndex] !== "bl") {
+		return;
+	}
+	const record = state.scheduleRowRecords.get(cell.parentElement.dataset.path);
+	const blNo = String(record?.bl ?? "").trim();
+	if (!blNo) {
+		return;
+	}
+	const blYy = /^\d{4}/.test(record.date ?? "") ? record.date.slice(0, 4) : "";
+	openCargoTrackingWindow(blNo, blYy);
+});
+
 function buildScheduleFieldHtml(key, label, value) {
 	if (key === "spec") {
 		return buildSpecFieldHtml(label, value);
@@ -1244,7 +1423,7 @@ function renderScheduleRows(records, scrollToToday) {
 					if (bKey) {
 						classes.push("bl-group");
 					}
-					const attrs = [`data-date="${date}"`];
+					const attrs = [`data-date="${date}"`, `data-path="${escapeHtml(record._path)}"`];
 					if (aIsChild) {
 						attrs.push(`data-a-key="${escapeHtml(aKey)}"`);
 					}
