@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>일반출고리스트</title>
+	<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+	<section class="order-section">
+		<h3 class="release-title">일반출고리스트</h3>
+		<div class="release-form">
+			<label><span>차량번호</span><input type="text"></label>
+			<label><span>차량종류</span><input type="text"></label>
+			<label><span>총 출고수량</span><input type="text"></label>
+			<label><span>운송기사</span><input type="text"></label>
+			<label><span>도착지</span><input type="text"></label>
+			<label><span>화주명</span><input type="text"></label>
+			<label><span>출고일자</span><input type="text"></label>
+			<label><span>출고담당자</span><input type="text"></label>
+		</div>
+		<table class="order-table">
+			<thead>
+				<tr>
+					<th>order#</th>
+					<th>관리번호</th>
+					<th>품명</th>
+					<th>QTY</th>
+					<th>PALLET</th>
+					<th>REMARK</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td>1</td>
+					<td>CKCOTAO12345</td>
+					<td>매콤한단무지</td>
+					<td><input type="number" min="0" value="100"></td>
+					<td><input type="number" min="0" value="1"></td>
+					<td><input type="text" value=""></td>
+				</tr>
+				<tr>
+					<td>2</td>
+					<td>HIJINH260701</td>
+					<td>Masuya Miso</td>
+					<td><input type="number" min="0" value="500"></td>
+					<td><input type="number" min="0" value="5"></td>
+					<td><input type="text" value=""></td>
+				</tr>
+			</tbody>
+		</table>
+	</section>
+</body>
+</html>

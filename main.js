@@ -48,6 +48,8 @@ const defaultVisibleHeaders = new Set([
 	"반입일",
 	"BL",
 	"품목",
+	"출고가능수량(EA)",
+	"출고가능수량(PLT)",
 	"총재고수량(EA)",
 	"총재고수량(PLT)",
 	"비고",
@@ -62,6 +64,7 @@ const state = {
 	activeSheetName: "",
 	showAllColumns: false,
 	selectedRowIndices: new Set(),
+	orderRequests: {},
 	selectedCell: null,
 	sheetLoadError: "",
 	activeView: "schedule",
@@ -764,15 +767,43 @@ function buildQuantityRowHtml(pqty, incargo) {
 				</div>`;
 }
 
+const DES_GROUP_KEYS = new Set(["description", "Pqty", "incargo"]);
+const DES_GROUP_LABELS = new Set(["팔레트/수량"]);
+const DES_GROUP_PLACEHOLDER = "%%DES_GROUP%%";
+
 function buildFieldsWithQuantityHtml(getValue) {
-	return Array.from(app.querySelectorAll(".schedule-table thead th[data-key]"))
-		.map((th) => {
-			if (QUANTITY_KEYS.has(th.dataset.key)) {
-				return th.dataset.key === "incargo" ? buildQuantityRowHtml(getValue("Pqty"), getValue("incargo")) : "";
+	const groupParts = [];
+	const parts = [];
+	let quantityAdded = false;
+	Array.from(app.querySelectorAll(".schedule-table thead th[data-key]")).forEach((th) => {
+		const key = th.dataset.key;
+		if (QUANTITY_KEYS.has(key)) {
+			if (quantityAdded) {
+				return;
 			}
-			return buildScheduleFieldHtml(th.dataset.key, th.textContent.trim(), getValue(th.dataset.key));
-		})
-		.join("");
+			quantityAdded = true;
+			groupParts.push(buildQuantityRowHtml(getValue("Pqty"), getValue("incargo")));
+		} else if (DES_GROUP_KEYS.has(key) || DES_GROUP_LABELS.has(th.textContent.trim())) {
+			groupParts.push(buildScheduleFieldHtml(key, th.textContent.trim(), getValue(key)));
+		} else {
+			parts.push(buildScheduleFieldHtml(key, th.textContent.trim(), getValue(key)));
+			return;
+		}
+		if (!parts.includes(DES_GROUP_PLACEHOLDER)) {
+			parts.push(DES_GROUP_PLACEHOLDER);
+		}
+	});
+	if (!quantityAdded) {
+		groupParts.push(buildQuantityRowHtml(getValue("Pqty"), getValue("incargo")));
+	}
+	if (!parts.includes(DES_GROUP_PLACEHOLDER)) {
+		parts.push(DES_GROUP_PLACEHOLDER);
+	}
+	const groupHtml = `
+				<div class="des-group" id="desGroup">
+					<div class="des-group-body">${groupParts.join("")}</div>
+				</div>`;
+	return parts.join("").replace(DES_GROUP_PLACEHOLDER, groupHtml);
 }
 
 function bindScheduleFieldEvents(overlay) {
@@ -790,6 +821,11 @@ function bindScheduleFieldEvents(overlay) {
 		}
 	});
 	overlay.addEventListener("click", (event) => {
+		const groupToggle = event.target.closest(".des-group-toggle");
+		if (groupToggle) {
+			openItemTablePopup(overlay);
+			return;
+		}
 		const toggleButton = event.target.closest(".row-edit-toggle");
 		if (toggleButton) {
 			toggleSelectInput(toggleButton, overlay);
@@ -852,6 +888,94 @@ function applyNewRecordPrefill(overlay, prefill) {
 	}
 }
 
+function buildItemRowHtml(values) {
+	const unitOptions = ["G", "N"]
+		.map((unit) => `<option value="${unit}"${unit === values.unit ? " selected" : ""}>${unit}</option>`)
+		.join("");
+	return `
+		<tr>
+			<td><input type="text" class="row-edit-input" data-item="description" value="${escapeHtml(values.description)}"></td>
+			<td><input type="text" inputmode="numeric" class="row-edit-input qty-input" data-item="Pqty" value="${escapeHtml(values.Pqty)}"></td>
+			<td><input type="text" inputmode="numeric" class="row-edit-input qty-input" data-item="incargo" value="${escapeHtml(values.incargo)}"></td>
+			<td><select class="row-edit-select" data-item="unit">${unitOptions}</select></td>
+			<td><button type="button" class="item-row-remove">삭제</button></td>
+		</tr>`;
+}
+
+function collectItemTableRecords(overlay) {
+	const rows = document.querySelectorAll(".item-table-popup .item-table tbody tr");
+	if (!rows.length) {
+		return [];
+	}
+	const form = collectFormValues(overlay);
+	return Array.from(rows, (row) => {
+		const value = (name) => row.querySelector(`[data-item="${name}"]`)?.value.trim() ?? "";
+		const ea = value("incargo");
+		return { ...form, description: value("description"), Pqty: value("Pqty"), incargo: ea ? `${ea}${value("unit")}` : "" };
+	});
+}
+
+function openItemTablePopup(parentOverlay) {
+	document.querySelector(".item-table-overlay")?.remove();
+	const parentPopup = parentOverlay.querySelector(".new-record-popup");
+	const pick = (selector, fallback = "") => parentOverlay.querySelector(selector)?.value ?? fallback;
+	const firstRow = {
+		description: pick('[data-key="description"]'),
+		Pqty: pick('[data-key="Pqty"]'),
+		incargo: pick('[data-key="incargo"]'),
+		unit: parentOverlay.querySelector('input[name="incargo-unit"]:checked')?.value ?? "G"
+	};
+
+	const overlay = document.createElement("div");
+	overlay.className = "row-edit-overlay item-table-overlay";
+	overlay.innerHTML = `
+		<div class="row-edit-popup item-table-popup" role="dialog" aria-label="품목추가">
+			<header class="row-edit-header">품목추가</header>
+			<div class="row-edit-body">
+				<table class="item-table">
+					<thead><tr><th>품명</th><th>Pallet</th><th>Ea</th><th>G/N</th><th></th></tr></thead>
+					<tbody>${buildItemRowHtml(firstRow)}</tbody>
+				</table>
+				<button type="button" class="item-row-add">행 추가</button>
+			</div>
+			<footer class="row-edit-footer">
+				<button type="button" class="item-table-close">닫기</button>
+			</footer>
+		</div>
+	`;
+	document.body.append(overlay);
+
+	const popup = overlay.querySelector(".item-table-popup");
+	const gap = 12;
+	const shift = (popup.offsetWidth + gap) / 2;
+	parentPopup.style.position = "relative";
+	parentPopup.style.left = `-${shift}px`;
+	const rect = parentPopup.getBoundingClientRect();
+	popup.style.left = `${rect.right + gap}px`;
+	popup.style.top = `${rect.top}px`;
+
+	const tbody = overlay.querySelector(".item-table tbody");
+	const closeItemPopup = () => {
+		parentPopup.style.left = "";
+		parentPopup.style.position = "";
+		overlay.remove();
+	};
+	overlay.addEventListener("click", (event) => {
+		if (event.target.closest(".item-row-add")) {
+			tbody.insertAdjacentHTML("beforeend", buildItemRowHtml({ description: "", Pqty: "", incargo: "", unit: "G" }));
+		} else if (event.target.closest(".item-row-remove")) {
+			event.target.closest("tr").remove();
+		} else if (event.target.closest(".item-table-close")) {
+			closeItemPopup();
+		}
+	});
+	overlay.addEventListener("input", (event) => {
+		if (event.target.matches(".qty-input")) {
+			event.target.value = event.target.value.replace(/\D/g, "");
+		}
+	});
+}
+
 function openNewRecordPopup(prefill = {}) {
 	const fieldHeaders = Array.from(app.querySelectorAll(".schedule-table thead th[data-key]"));
 	if (!fieldHeaders.length || document.querySelector(".new-record-overlay")) {
@@ -882,6 +1006,7 @@ function openNewRecordPopup(prefill = {}) {
 			</div>
 			<footer class="row-edit-footer">
 				<span class="new-record-message"></span>
+				<button type="button" class="des-group-toggle">품목추가</button>
 				<button type="button" class="new-record-cancel">취소</button>
 				<button type="button" class="row-edit-save new-record-save">저장</button>
 				<button type="button" class="new-record-add-list">목록추가</button>
@@ -948,9 +1073,12 @@ function openNewRecordPopup(prefill = {}) {
 	};
 	const saveRecords = async () => {
 		const cargoContainers = overlay.cargoContainers ?? [];
-		const useCargoContainers = !items.length && cargoContainers.length > 1;
+		const itemRecords = items.length ? [] : collectItemTableRecords(overlay);
+		const useCargoContainers = !items.length && !itemRecords.length && cargoContainers.length > 1;
 		const records = items.length
 			? items.map((item) => item.record)
+			: itemRecords.length
+				? itemRecords
 			: useCargoContainers
 				? cargoContainers.map((container) => ({
 					...collectForm(),
@@ -991,7 +1119,22 @@ function openNewRecordPopup(prefill = {}) {
 		const saveButton = overlay.querySelector(".new-record-save");
 		saveButton.disabled = true;
 		try {
-			for (const record of records) {
+			if (itemRecords.length) {
+				const existingCount = [];
+				for (const record of records) {
+					const path = buildScheduleRecordPath(record.date, record.consignee, getScheduleNodeKey(record));
+					const snapshot = await get(ref(state.database, path));
+					if (snapshot.exists()) {
+						existingCount.push(record.description);
+					}
+				}
+				if (existingCount.length && !window.confirm(`이미 등록된 품명 ${existingCount.length}건을 덮어씁니다.\n\n${existingCount.join(", ")}\n\n계속하시겠습니까?`)) {
+					saveButton.disabled = false;
+					return;
+				}
+			}
+			for (const [index, record] of records.entries()) {
+				showMessage(`저장 중 ${index + 1}/${records.length}`);
 				await set(
 					ref(state.database, buildScheduleRecordPath(record.date, record.consignee, getScheduleNodeKey(record))),
 					{ ...buildScheduleNodeValue(record), working: "" }
@@ -1004,6 +1147,7 @@ function openNewRecordPopup(prefill = {}) {
 		}
 
 		overlay.remove();
+		document.querySelector(".item-table-overlay")?.remove();
 		state.scheduleYears = [];
 		state.scheduleYear = records[0].date.slice(0, 4);
 		await loadScheduleView();
@@ -1124,20 +1268,7 @@ function renderTable() {
 		)
 		.join("");
 	const contentHtml = state.activeView === "stock"
-		? `
-		<section class="app-stock">
-			<section class="table-section">
-				<div class="sheet-tabs">${tabs}</div>
-				<div class="table-wrap">
-					<table>
-						<thead>
-							<tr>${headHtml}</tr>
-						</thead>
-						<tbody>${bodyHtml}</tbody>
-					</table>
-				</div>
-			</section>
-		</section>`
+		? ""
 		: state.activeView === "summary"
 			? `<section class="app-summary"></section>`
 			: `<section class="app-schedule"></section>`;
@@ -1154,6 +1285,24 @@ function renderTable() {
 		<div class="view-tabs">${viewTabsHtml}${summaryTabHtml}${excelTabHtml}${yearPickerHtml}</div>
 		${contentHtml}
 	`;
+
+	if (state.activeView === "stock") {
+		const stockFragment = document.getElementById("stock-view-template").content.cloneNode(true);
+		stockFragment.querySelector(".sheet-tabs").innerHTML = tabs;
+		stockFragment.querySelector(".stock-head-row").innerHTML = headHtml;
+		stockFragment.querySelector(".stock-body").innerHTML = bodyHtml;
+		stockFragment.querySelector(".order-section").innerHTML = buildOrderSectionHtml(rows);
+		stockFragment.querySelector(".order-section").addEventListener("input", (event) => {
+			const input = event.target.closest(".order-request-input");
+			if (!input) {
+				return;
+			}
+			const rowIndex = Number(input.dataset.rowIndex);
+			const field = input.dataset.field;
+			state.orderRequests[rowIndex] = { ...state.orderRequests[rowIndex], [field]: input.value };
+		});
+		app.appendChild(stockFragment);
+	}
 
 	if (state.activeView === "schedule") {
 		loadScheduleView();
@@ -1186,6 +1335,7 @@ function renderTable() {
 	Array.from(app.querySelectorAll(".sheet-tab[data-sheet]")).forEach((button) => {
 		button.addEventListener("click", async () => {
 			state.selectedRowIndices = new Set();
+			state.orderRequests = {};
 			state.selectedCell = null;
 			state.activeSheetName = button.dataset.sheet || "";
 			await loadSheetRowsFromDatabase(state.activeSheetName, true);
@@ -1207,6 +1357,7 @@ function renderTable() {
 			state.sheetRowsByName[sheetName] = state.sheetRowsByName[sheetName] ?? [];
 			state.activeSheetName = sheetName;
 			state.selectedRowIndices = new Set();
+			state.orderRequests = {};
 			state.selectedCell = null;
 			renderTable();
 		});
@@ -1234,6 +1385,7 @@ function renderTable() {
 					setSelectedCell();
 				}
 			}
+			refreshOrderSection();
 			return;
 		}
 
@@ -1259,6 +1411,55 @@ function setSelectedCell(rowIndex = null, colIndex = null) {
 	}
 	const cell = app.querySelector(`tbody tr[data-row-index="${rowIndex}"] td[data-col-index="${colIndex}"]`);
 	cell?.classList.add("cell-inverted");
+}
+
+function buildOrderSectionHtml(rows) {
+	const orderColumns = [
+		{ label: "order#", seq: true },
+		{ label: "관리번호", source: "BL" },
+		{ label: "품명", source: "품목" },
+		{ label: "EA", source: "총재고수량(EA)", field: "EA" },
+		{ label: "PALLET", source: "총재고수량(PLT)", field: "PLT" },
+		{ label: "REMARK", source: "비고", field: "REMARK", type: "text" }
+	];
+	const selectedIndexes = [...state.selectedRowIndices].filter((rowIndex) => rows[rowIndex]).sort((a, b) => a - b);
+	const headHtml = orderColumns.map((column) => `<th>${escapeHtml(column.label)}</th>`).join("");
+	const bodyHtml = selectedIndexes
+		.map((rowIndex) => {
+			const cellsHtml = orderColumns
+				.map((column) => {
+					if (column.seq) {
+						return `<td>${selectedIndexes.indexOf(rowIndex) + 1}</td>`;
+					}
+					const sourceValue = String(rows[rowIndex][headers.indexOf(column.source)] ?? "");
+					if (!column.field) {
+						return `<td>${escapeHtml(sourceValue)}</td>`;
+					}
+					const numberMatch = sourceValue.replace(/,/g, "").match(/-?\d+(\.\d+)?/);
+					const value = state.orderRequests[rowIndex]?.[column.field] ?? (column.type === "text" ? sourceValue : numberMatch ? numberMatch[0] : "");
+					const inputAttrs = column.type === "text" ? `type="text"` : `type="number" min="0"`;
+					return `<td><input ${inputAttrs} class="order-request-input" data-row-index="${rowIndex}" data-field="${column.field}" value="${escapeHtml(value)}"></td>`;
+				})
+				.join("");
+			return `<tr>${cellsHtml}</tr>`;
+		})
+		.join("");
+	const formFields = [
+		["차량번호", ""], ["차량종류", ""], ["총 출고수량", ""], ["운송기사", ""],
+		["도착지", ""], ["화주명", ""], ["출고일자", ""], ["출고담당자", ""]
+	];
+	const formHtml = `<div class="release-form">${formFields
+		.map(([label]) => `<label><span>${escapeHtml(label)}</span><input type="text" value=""></label>`)
+		.join("")}</div>`;
+	return `<h3 class="release-title">일반출고리스트</h3>${formHtml}<table class="order-table"><thead><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table>`;
+}
+
+function refreshOrderSection() {
+	const orderSection = app.querySelector(".order-section");
+	if (!orderSection) {
+		return;
+	}
+	orderSection.innerHTML = buildOrderSectionHtml(extractSheetRows(state.activeSheetName));
 }
 
 function buildYearOptionsHtml() {
