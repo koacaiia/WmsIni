@@ -154,6 +154,10 @@ body {
   background: #f3fafd;
 }
 
+.schedule-table tbody tr.undecided-row td {
+  color: red;
+}
+
 .schedule-table tbody tr.date-break td {
   border-top: calc(32px * 0.15) solid #ffffff;
 }
@@ -590,6 +594,20 @@ tbody tr {
 
 .row-edit-toggle[aria-pressed="true"] {
   background: #eaf2fc;
+}
+
+.date-undecided-btn {
+  flex: 0 0 auto;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid #8a8f98;
+  border-radius: 4px;
+  background: #9aa0a6;
+  color: #fff;
+  font: inherit;
+  font-size: 10.4px;
+  cursor: pointer;
 }
 
 .date-quick-btn {

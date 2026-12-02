@@ -82,11 +82,13 @@ const state = {
 	scheduleSelection: new Map(),
 	scheduleRowRecords: new Map(),
 	scheduleLoadedRecords: [],
+	undecidedRecords: [],
 	scheduleColumnFilters: new Map(),
 	summary: { mode: "week", date: "", startDate: "", endDate: "", requestId: 0 }
 };
 
 const INCARGO_ROOT_PATH = "DeptName/WareHouseDept2/InCargo";
+const UNDECIDED_DATE = "미정";
 const RECYCLEBIN_PATH = "DeptName/WareHouseDept2/recyclebin";
 const LIST_MODE_LABELS = { edit: "목록수정", delete: "목록삭제" };
 const SUMMARY_TAB_LABEL = "입고목록 요약";
@@ -447,11 +449,13 @@ function buildDateFieldHtml(label, value) {
 					<div class="date-input-controls">
 						<input type="date" class="row-edit-input" data-key="date" value="${escapeHtml(value)}">
 						${quickButtonsHtml}
+						<button type="button" class="date-undecided-btn">미정</button>
 					</div>
 				</div>`;
 }
 
 function syncDateLabel(dateInput) {
+	delete dateInput.closest(".row-edit-overlay")?.dataset.undecidedDate;
 	const labelEl = dateInput.closest(".date-field").querySelector(".date-label");
 	labelEl.textContent = dateInput.value || labelEl.dataset.defaultLabel;
 }
@@ -836,6 +840,14 @@ function bindScheduleFieldEvents(overlay) {
 			const dateInput = quickButton.closest(".date-input-controls").querySelector('input[type="date"]');
 			dateInput.value = quickButton.dataset.date;
 			syncDateLabel(dateInput);
+			return;
+		}
+		const undecidedButton = event.target.closest(".date-undecided-btn");
+		if (undecidedButton) {
+			const dateField = undecidedButton.closest(".date-field");
+			dateField.querySelector('input[type="date"]').value = "";
+			dateField.querySelector(".date-label").textContent = UNDECIDED_DATE;
+			overlay.dataset.undecidedDate = "true";
 		}
 	});
 	refreshDescriptionOptions(overlay, true);
@@ -851,6 +863,9 @@ function collectFormValues(overlay) {
 	const unit = overlay.querySelector('input[name="incargo-unit"]:checked');
 	if (overlay.querySelector(".quantity-field") && values.incargo && unit) {
 		values.incargo += unit.value;
+	}
+	if (overlay.dataset.undecidedDate === "true") {
+		values.date = UNDECIDED_DATE;
 	}
 	return values;
 }
@@ -1149,7 +1164,9 @@ function openNewRecordPopup(prefill = {}) {
 		overlay.remove();
 		document.querySelector(".item-table-overlay")?.remove();
 		state.scheduleYears = [];
-		state.scheduleYear = records[0].date.slice(0, 4);
+		if (/^\d{4}-/.test(records[0].date)) {
+			state.scheduleYear = records[0].date.slice(0, 4);
+		}
 		await loadScheduleView();
 	};
 
@@ -1511,6 +1528,13 @@ async function loadScheduleMonthRecords(year, month) {
 	return collectScheduleRecords(snapshot.exists() ? snapshot.val() : null, monthPath);
 }
 
+async function loadUndecidedScheduleRecords() {
+	const undecidedPath = `${INCARGO_ROOT_PATH}/un_date`;
+	const snapshot = await get(ref(state.database, undecidedPath));
+	return collectScheduleRecords(snapshot.exists() ? snapshot.val() : null, undecidedPath)
+		.map((record) => ({ ...record, date: UNDECIDED_DATE }));
+}
+
 function getInitialScheduleMonth(months) {
 	const today = getTodayDateString();
 	const currentMonth = today.slice(5, 7);
@@ -1526,8 +1550,8 @@ function renderLoadedScheduleRows(scrollToToday) {
 	for (let index = scheduleLoadedStart; index <= scheduleLoadedEnd && index >= 0; index += 1) {
 		records.push(...(state.scheduleRecordsByMonth[scheduleMonths[index]] ?? []));
 	}
-	state.scheduleLoadedRecords = records;
-	renderScheduleRows(records, scrollToToday);
+	state.scheduleLoadedRecords = [...state.undecidedRecords, ...records];
+	renderScheduleRows(state.scheduleLoadedRecords, scrollToToday);
 }
 
 function getScheduleFilterValues(key) {
@@ -1693,8 +1717,8 @@ function renderScheduleRows(records, scrollToToday) {
 	});
 	const sortedRecords = records
 		.filter(matchesScheduleColumnFilters)
-		.map((record) => ({ record, date: getScheduleRecordDate(record) }))
-		.sort((a, b) => (a.date || "\uffff").localeCompare(b.date || "\uffff"));
+		.map((record) => ({ record, date: getScheduleRecordDate(record), undecided: record.date === UNDECIDED_DATE }))
+		.sort((a, b) => Number(a.undecided) - Number(b.undecided) || (a.date || "\uffff").localeCompare(b.date || "\uffff"));
 	const containerFields = ["container"];
 	const blFields = ["consignee", "bl", "description"];
 	const groupRuns = (fields) => {
@@ -1744,6 +1768,9 @@ function renderScheduleRows(records, scrollToToday) {
 
 					const dateBand = dateBandIndexByDate.get(date) % 2 === 0 ? "date-band-even" : "date-band-odd";
 					const classes = [dateBand];
+					if (item.undecided) {
+						classes.push("undecided-row");
+					}
 					if (index > 0 && sortedRecords[index - 1].date !== date) {
 						classes.push("date-break");
 					}
@@ -1872,7 +1899,8 @@ function getScheduleRecordData(record) {
 }
 
 function getScheduleRecordError(record) {
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(record.date ?? "") || !record.consignee) {
+	const isUndecided = record.date === UNDECIDED_DATE;
+	if ((!isUndecided && !/^\d{4}-\d{2}-\d{2}$/.test(record.date ?? "")) || !record.consignee) {
 		return "Date(YYYY-MM-DD)와 화주를 확인해 주세요.";
 	}
 	if (/[.#$[\]/]/.test(record.consignee)) {
@@ -1888,6 +1916,9 @@ function getScheduleRecordError(record) {
 }
 
 function buildScheduleRecordPath(date, consignee, recordKey) {
+	if (date === UNDECIDED_DATE) {
+		return `${INCARGO_ROOT_PATH}/un_date/${consignee}/${recordKey}`;
+	}
 	return `${INCARGO_ROOT_PATH}/${date.slice(0, 4)}/${date.slice(5, 7)}/${date.slice(8, 10)}/${consignee}/${recordKey}`;
 }
 
@@ -2177,6 +2208,7 @@ async function loadScheduleView() {
 		const initialIndex = months.indexOf(initialMonth);
 		state.scheduleLoadedStart = initialIndex;
 		state.scheduleLoadedEnd = initialIndex;
+		state.undecidedRecords = await loadUndecidedScheduleRecords();
 		if (initialIndex >= 0) {
 			state.scheduleRecordsByMonth[initialMonth] = await loadScheduleMonthRecords(state.scheduleYear, initialMonth);
 		}
