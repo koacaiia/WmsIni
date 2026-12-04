@@ -2343,6 +2343,26 @@ function getSummarySpec(record) {
 	return record.spec ?? "";
 }
 
+function buildSummarySpecCounts(members) {
+	const counts = { "40": 0, "20": 0, L: 0 };
+	members.forEach((record) => {
+		const spec = String(getSummarySpec(record)).toUpperCase();
+		if (spec.includes("40")) {
+			counts["40"] += 1;
+		}
+		if (spec.includes("20")) {
+			counts["20"] += 1;
+		}
+		if (/LCL|(?:^|[^A-Z])L(?:[^A-Z]|$)/.test(spec)) {
+			counts.L += 1;
+		}
+	});
+	return Object.keys(counts)
+		.filter((key) => counts[key] > 0)
+		.map((key) => `${key}*${counts[key]}`)
+		.join(",");
+}
+
 function buildSummaryTableHtml(records, showDate = true) {
 	if (!records.length) {
 		return `<p class="message">데이터가 없습니다.</p>`;
@@ -2377,10 +2397,29 @@ function buildSummaryTableHtml(records, showDate = true) {
 				.join("");
 		})
 		.join("");
-	return `<div class="table-wrap"><table class="summary-table">
+	const dailyGroups = new Map();
+	records.forEach((record) => {
+		const date = getScheduleRecordDate(record);
+		const consignee = String(record.consignee ?? "").trim();
+		if (!dailyGroups.has(date)) {
+			dailyGroups.set(date, new Map());
+		}
+		const consignees = dailyGroups.get(date);
+		consignees.set(consignee, [...(consignees.get(consignee) ?? []), record]);
+	});
+	const dailyItemsHtml = [...dailyGroups.entries()]
+		.sort(([a], [b]) => a.localeCompare(b))
+		.flatMap(([, consignees]) =>
+			[...consignees.entries()].map(
+				([consignee, members]) =>
+					`<span class="summary-tab-item">${escapeHtml(consignee)} ${escapeHtml(buildSummarySpecCounts(members))}</span>`
+			)
+		)
+		.join("");
+	return `<div class="table-wrap summary-table-wrap"><div class="summary-table-area"><table class="summary-table">
 		<thead><tr>${showDate ? "<th>날짜</th>" : ""}<th>화주</th><th>품명</th><th>Spec</th></tr></thead>
 		<tbody>${rows}</tbody>
-	</table></div>`;
+	</table></div><div class="summary-tab">${dailyItemsHtml}</div></div>`;
 }
 
 function buildSummaryWeekHtml(records, startDate) {
