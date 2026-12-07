@@ -2345,12 +2345,20 @@ function getSummarySpec(record) {
 
 function buildSummarySpecCounts(members) {
 	const counts = { "40": 0, "20": 0, L: 0 };
-	members.forEach((record) => {
+	const units = new Map();
+	members.forEach((record, index) => {
+		const container = String(record.container ?? "").trim();
+		const key = container || `row-${index}`;
+		units.set(key, [...(units.get(key) ?? []), record]);
+	});
+	[...units.values()].forEach((rows) => {
+		const record = rows.find(hasNonZeroContainer) ?? rows[0];
 		const spec = String(getSummarySpec(record)).toUpperCase();
-		if (spec.includes("40")) {
+		const head = spec.slice(0, 2);
+		if (head.includes("40")) {
 			counts["40"] += 1;
 		}
-		if (spec.includes("20")) {
+		if (head.includes("20")) {
 			counts["20"] += 1;
 		}
 		if (/LCL|(?:^|[^A-Z])L(?:[^A-Z]|$)/.test(spec)) {
@@ -2422,14 +2430,19 @@ function buildSummaryTableHtml(records, showDate = true) {
 	</table></div><div class="summary-tab">${dailyItemsHtml}</div></div>`;
 }
 
-function buildSummaryWeekHtml(records, startDate) {
+function buildSummaryWeekHtml(records, startDate, undecidedRecords = []) {
 	const recordsByDate = groupRecordsByDate(records);
 	const cards = Array.from({ length: 6 }, (_, index) => {
 		const date = shiftDateString(startDate, index);
 		const weekday = SUMMARY_WEEKDAY_LABELS[parseDateString(date).getDay()];
+		const isUndecidedCard = index === 5;
+		const headLabel = isUndecidedCard ? UNDECIDED_DATE : `${date} (${weekday})`;
+		const cardRecords = isUndecidedCard
+			? [...(recordsByDate.get(date) ?? []), ...undecidedRecords]
+			: recordsByDate.get(date) ?? [];
 		return `<section class="summary-day-card">
-			<header class="summary-day-head">${date} (${weekday})</header>
-			${buildSummaryTableHtml(recordsByDate.get(date) ?? [], false)}
+			<header class="summary-day-head">${headLabel}</header>
+			${buildSummaryTableHtml(cardRecords, false)}
 		</section>`;
 	});
 	return `<div class="summary-week-grid">${cards.join("")}</div>`;
@@ -2562,7 +2575,11 @@ async function loadSummaryView() {
 		const { mode } = state.summary;
 		let bodyHtml;
 		if (mode === "week") {
-			bodyHtml = buildSummaryWeekHtml(records, range.start);
+			const undecidedRecords = await loadUndecidedScheduleRecords();
+			if (requestId !== state.summary.requestId) {
+				return;
+			}
+			bodyHtml = buildSummaryWeekHtml(records, range.start, undecidedRecords);
 		} else if (mode === "month") {
 			bodyHtml = buildSummaryCalendarHtml(records, range.start);
 		} else {
