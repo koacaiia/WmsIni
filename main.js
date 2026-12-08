@@ -2074,6 +2074,11 @@ async function saveEditedScheduleRecord(record, values) {
 	await registerEditedScheduleRecordCopy(values);
 }
 
+function getScheduleConfirmLabel(record) {
+	const data = getScheduleRecordData(record);
+	return [data.date, data.consignee, data.container, data.bl].map((value) => value ?? "").join("_");
+}
+
 async function completeListAction() {
 	const mode = state.scheduleListMode;
 	const records = getSelectedScheduleRecords();
@@ -2085,11 +2090,14 @@ async function completeListAction() {
 		return;
 	}
 
+	const actionLabel = mode === "delete" ? "삭제" : "수정";
+	const listText = records.map((record, index) => `${index + 1}. ${getScheduleConfirmLabel(record)}`).join("\n");
+	if (!window.confirm(`선택한 ${records.length}건을 ${actionLabel}하시겠습니까?\n\n반입일_화주_Container_BL\n${listText}`)) {
+		return;
+	}
+
 	try {
 		if (mode === "delete") {
-			if (records.length > 1 && !window.confirm(`선택한 ${records.length}건을 삭제하시겠습니까?`)) {
-				return;
-			}
 			for (const record of records) {
 				await moveScheduleRecordToRecycleBin(record);
 			}
