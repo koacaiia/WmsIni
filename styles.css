@@ -147,15 +147,21 @@ body {
 }
 
 .schedule-table tbody tr.date-band-even td {
-  background: #e3f2fb;
+  background: linear-gradient(180deg, #add9f5 0%, #d1ebfb 100%);
 }
 
 .schedule-table tbody tr.date-band-odd td {
-  background: #f3fafd;
+  background: linear-gradient(180deg, #ddf1fb 0%, #eff9fd 100%);
+}
+
+.schedule-table tbody tr.date-band-even td:first-child,
+.schedule-table tbody tr.date-band-odd td:first-child {
+  box-shadow: inset 3px 0 0 #7fbfe6;
 }
 
 .schedule-table tbody tr.undecided-row td {
-  color: red;
+  background: #000000;
+  color: #ffffff;
 }
 
 .schedule-table tbody tr.date-break td {
