@@ -1720,20 +1720,40 @@ function renderScheduleRows(records, scrollToToday) {
 		.map((record) => ({ record, date: getScheduleRecordDate(record), undecided: record.date === UNDECIDED_DATE }))
 		.sort((a, b) => Number(a.undecided) - Number(b.undecided) || (a.date || "\uffff").localeCompare(b.date || "\uffff"));
 	const containerFields = ["container"];
-	const blFields = ["consignee", "bl", "description"];
-	const groupRuns = (fields) => {
+	const blFieldsFor = ({ record }) =>
+		record.consignee === "코만" ? ["container", "consignee", "bl", "description"] : ["consignee", "bl", "description"];
+	const blSignature = (item) => [item.date, ...blFieldsFor(item).map((key) => String(item.record[key] ?? ""))].join("|");
+	const blRuns = (() => {
 		const starts = [];
 		const sizes = new Map();
-		sortedRecords.forEach(({ record }, index) => {
-			const previous = sortedRecords[index - 1]?.record;
-			const same = Boolean(previous) && fields.every((key) => String(record[key] ?? "") === String(previous[key] ?? ""));
+		sortedRecords.forEach((item, index) => {
+			const same = index > 0 && blSignature(item) === blSignature(sortedRecords[index - 1]);
 			starts[index] = same ? starts[index - 1] : index;
 			sizes.set(starts[index], (sizes.get(starts[index]) ?? 0) + 1);
 		});
 		return { starts, sizes };
-	};
-	const containerRuns = groupRuns(containerFields);
-	const blRuns = groupRuns(blFields);
+	})();
+	const containerRuns = (() => {
+		const starts = [];
+		const sizes = new Map();
+		const firstIndexByKey = new Map();
+		sortedRecords.forEach(({ record, date }, index) => {
+			const container = String(record.container ?? "").trim();
+			if (!container) {
+				starts[index] = index;
+				sizes.set(index, 1);
+				return;
+			}
+			const key = `${date}|${container}`;
+			if (!firstIndexByKey.has(key)) {
+				firstIndexByKey.set(key, index);
+			}
+			const start = firstIndexByKey.get(key);
+			starts[index] = start;
+			sizes.set(start, (sizes.get(start) ?? 0) + 1);
+		});
+		return { starts, sizes };
+	})();
 	const specIndex = keys.indexOf("spec");
 	const runKey = (prefix, { record, date }, fields) =>
 		[prefix, date, ...fields.map((key) => record[key] ?? "")].join("|");
@@ -1752,7 +1772,7 @@ function renderScheduleRows(records, scrollToToday) {
 					const aStart = containerRuns.starts[index];
 					const bStart = blRuns.starts[index];
 					const aKey = containerRuns.sizes.get(aStart) > 1 ? runKey("a", sortedRecords[aStart], containerFields) : "";
-					const bKey = blRuns.sizes.get(bStart) > 1 ? runKey("b", sortedRecords[bStart], blFields) : "";
+					const bKey = !aKey && blRuns.sizes.get(bStart) > 1 ? runKey("b", sortedRecords[bStart], blFieldsFor(sortedRecords[bStart])) : "";
 					const aIsChild = aStart !== index;
 					const bIsChild = bStart !== index;
 					const aHasChildren = Boolean(aKey) && !aIsChild;
@@ -1784,13 +1804,16 @@ function renderScheduleRows(records, scrollToToday) {
 					if (aIsChild) {
 						attrs.push(`data-a-key="${escapeHtml(aKey)}"`);
 					}
+					if (aKey) {
+						attrs.push(`data-a-group="1"`);
+					}
 					if (bIsChild) {
 						attrs.push(`data-b-key="${escapeHtml(bKey)}"`);
 					}
 					if (bHasChildren) {
 						attrs.push(`data-count="${bCount}"`);
 					}
-					if ((aIsChild && !aExpanded) || (bIsChild && !bExpanded)) {
+					if ((aIsChild && !aExpanded) || (bIsChild && !bExpanded && !aKey)) {
 						attrs.push("hidden");
 					}
 					if (classes.length) {
@@ -1867,7 +1890,7 @@ function renderScheduleRows(records, scrollToToday) {
 		tbody.querySelectorAll("tr[data-a-key], tr[data-b-key]").forEach((row) => {
 			row.hidden = Boolean(
 				(row.dataset.aKey && !state.expandedScheduleGroups.has(row.dataset.aKey)) ||
-				(row.dataset.bKey && !state.expandedScheduleGroups.has(row.dataset.bKey))
+				(row.dataset.bKey && !row.dataset.aGroup && !state.expandedScheduleGroups.has(row.dataset.bKey))
 			);
 		});
 		if (groupKey.startsWith("b|") && specIndex >= 0) {
