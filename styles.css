@@ -165,7 +165,11 @@ body {
 }
 
 .schedule-table tbody tr.date-break td {
-  border-top: calc(32px * 0.15) solid #ffffff;
+  border-top: 2px solid #7fbfe6;
+}
+
+.schedule-table tbody tr.date-block-end td {
+  border-bottom: 2px solid #7fbfe6;
 }
 
 .schedule-table tbody tr td.working-alert {

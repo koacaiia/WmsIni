@@ -1794,6 +1794,9 @@ function renderScheduleRows(records, scrollToToday) {
 					if (index > 0 && sortedRecords[index - 1].date !== date) {
 						classes.push("date-break");
 					}
+					if (index === sortedRecords.length - 1 || sortedRecords[index + 1].date !== date) {
+						classes.push("date-block-end");
+					}
 					if (aKey) {
 						classes.push("same-group", aIsChild ? "group-child" : "group-parent");
 					}
