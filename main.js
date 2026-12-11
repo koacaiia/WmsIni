@@ -97,7 +97,8 @@ const SUMMARY_WEEKDAY_LABELS = ["일", "월", "화", "수", "목", "금", "토"]
 
 const VIEW_TABS = [
 	{ id: "schedule", label: "스케줄" },
-	{ id: "stock", label: "재고" }
+	{ id: "stock", label: "재고" },
+	{ id: "purchase-order", label: "구매 발주서" }
 ];
 
 function sanitizeFirebaseFieldKey(fieldName) {
@@ -134,9 +135,22 @@ async function initFirebaseDatabase() {
 	state.database = getDatabase(firebaseApp);
 }
 
+async function getAppCheckTokenWithRetry(attempts = 3) {
+	let lastError = null;
+	for (let i = 0; i < attempts; i++) {
+		try {
+			return (await getToken(firebaseAppCheck, i > 0)).token;
+		} catch (error) {
+			lastError = error;
+			await new Promise(resolve => setTimeout(resolve, 1000 * (i + 1)));
+		}
+	}
+	throw lastError;
+}
+
 async function fetchDatabaseRest(path) {
 	const idToken = await firebaseAuth.currentUser.getIdToken();
-	const appCheckToken = (await getToken(firebaseAppCheck, false)).token;
+	const appCheckToken = await getAppCheckTokenWithRetry();
 	const url = `${firebaseConfig.databaseURL}/${path}.json?shallow=true&auth=${encodeURIComponent(idToken)}`;
 	return fetch(url, { cache: "no-store", headers: { "X-Firebase-AppCheck": appCheckToken } });
 }
@@ -1286,6 +1300,8 @@ function renderTable() {
 		.join("");
 	const contentHtml = state.activeView === "stock"
 		? ""
+		: state.activeView === "purchase-order"
+			? `<div class="app-purchase-wrap" style="display:flex;gap:12px;align-items:stretch;flex:1 1 auto;min-height:0;"><section class="app-purchase-order" style="flex:3 1 0;min-width:0;"><iframe class="purchase-order-frame" src="./purchase-order.html" title="구매발주서" style="width:100%;height:100%;border:none;background:#fff;"></iframe></section><section class="app-purchase-summary" style="flex:2 1 0;min-width:0;"></section></div>`
 		: state.activeView === "summary"
 			? `<section class="app-summary"></section>`
 			: `<section class="app-schedule"></section>`;

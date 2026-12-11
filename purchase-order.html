@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>구매발주서</title>
+	<style>
+		@page { size: A4 portrait; margin: 10mm; }
+		* { box-sizing: border-box; }
+		body { margin: 0; font-family: "Malgun Gothic", "맑은 고딕", sans-serif; font-size: 10pt; color: #000; background: #fff; }
+		.sheet { width: 190mm; margin: 0 auto; }
+		table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 0; }
+		td, th { border: 1px solid #000; padding: 0 3px; font-weight: normal; text-align: center; vertical-align: middle; overflow: hidden; white-space: nowrap; }
+		td.nb { border: none; }
+		input, textarea { width: 100%; border: none; background: transparent; font: inherit; text-align: inherit; padding: 0; margin: 0; outline: none; }
+		textarea { height: 100%; resize: none; text-align: left; vertical-align: top; }
+		.num { text-align: right; }
+		.items .num { text-align: center; }
+		.left { text-align: left; }
+		.bold { font-weight: bold; }
+		.title { font-size: 20pt; font-weight: bold; letter-spacing: 6px; }
+		.section-title { font-size: 16pt; font-weight: bold; letter-spacing: 6px; }
+		.label { font-weight: normal; }
+		.logo-img { display: block; margin-left: auto; width: 224px; height: 46px; }
+		.gap { height: 14pt; }
+		@media screen {
+			html, body { height: 100%; overflow: auto; }
+			body { padding: 8px 0; }
+		}
+		@media print {
+			body { -webkit-print-color-adjust: exact; print-color-adjust: exact; zoom: 1 !important; }
+			.sheet { zoom: 0.9; }
+		}
+	</style>
+</head>
+<body>
+	<div class="sheet">
+		<div class="gap"></div>
+
+		<!-- 헤더 / 결재란 -->
+		<table>
+			<colgroup>
+				<col style="width:24.16%"><col style="width:9.04%"><col style="width:8.62%"><col style="width:4.23%"><col style="width:4.95%"><col style="width:5.37%"><col style="width:8.19%"><col style="width:8.19%"><col style="width:8.90%"><col style="width:8.19%"><col style="width:10.17%">
+			</colgroup>
+			<tr style="height:25.5pt">
+				<td colspan="5" rowspan="3" class="title">구 매 발 주 서</td>
+				<td>결</td>
+				<td>담당</td>
+				<td>과장</td>
+				<td>부서장</td>
+				<td>임원</td>
+				<td>사장</td>
+			</tr>
+			<tr style="height:16.5pt">
+				<td rowspan="2">재</td>
+				<td rowspan="2"></td>
+				<td rowspan="2"></td>
+				<td rowspan="2"></td>
+				<td rowspan="2"></td>
+				<td rowspan="2"></td>
+			</tr>
+			<tr style="height:21pt"></tr>
+		</table>
+
+		<!-- 부서/작성자/발주일/업체 -->
+		<table>
+			<colgroup>
+				<col style="width:24.16%"><col style="width:9.04%"><col style="width:8.62%"><col style="width:4.23%"><col style="width:4.95%"><col style="width:5.37%"><col style="width:8.19%"><col style="width:8.19%"><col style="width:8.90%"><col style="width:8.19%"><col style="width:10.17%">
+			</colgroup>
+			<tr style="height:27.75pt">
+				<td>부 서 명</td>
+				<td colspan="3">창고사업부 2물류</td>
+				<td colspan="2">작 성 자</td>
+				<td colspan="5"><input type="text"></td>
+			</tr>
+			<tr style="height:42.75pt">
+				<td>발 주 일</td>
+				<td colspan="3"><input type="text"></td>
+				<td colspan="2">업 체</td>
+				<td colspan="5"><input type="text"></td>
+			</tr>
+		</table>
+
+		<!-- 품목 -->
+		<table class="items">
+			<colgroup>
+				<col style="width:24.16%"><col style="width:9.04%"><col style="width:8.62%"><col style="width:4.23%"><col style="width:4.95%"><col style="width:5.37%"><col style="width:8.19%"><col style="width:8.19%"><col style="width:8.90%"><col style="width:8.19%"><col style="width:10.17%">
+			</colgroup>
+			<tr style="height:40.5pt">
+				<td>품 명</td>
+				<td colspan="2">규 격</td>
+				<td colspan="2">수 량</td>
+				<td colspan="2">단 가</td>
+				<td colspan="2">금 액</td>
+				<td colspan="2">납기일</td>
+			</tr>
+			<tr style="height:24pt"><td><input type="text"></td><td colspan="2"><input type="text"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text"></td></tr>
+			<tr style="height:24pt"><td><input type="text"></td><td colspan="2"><input type="text"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text"></td></tr>
+			<tr style="height:24pt"><td><input type="text"></td><td colspan="2"><input type="text"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text"></td></tr>
+			<tr style="height:24pt"><td><input type="text"></td><td colspan="2"><input type="text"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text"></td></tr>
+			<tr style="height:24pt"><td><input type="text"></td><td colspan="2"><input type="text"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text"></td></tr>
+			<tr style="height:24pt"><td><input type="text"></td><td colspan="2"><input type="text"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text"></td></tr>
+			<tr style="height:24pt"><td><input type="text"></td><td colspan="2"><input type="text"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text"></td></tr>
+			<tr style="height:24pt"><td><input type="text"></td><td colspan="2"><input type="text"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text"></td></tr>
+			<tr style="height:24pt"><td><input type="text"></td><td colspan="2"><input type="text"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text"></td></tr>
+			<tr style="height:24pt"><td><input type="text"></td><td colspan="2"><input type="text"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text"></td></tr>
+			<tr style="height:24pt"><td><input type="text"></td><td colspan="2"><input type="text"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text"></td></tr>
+			<tr style="height:24pt"><td><input type="text"></td><td colspan="2"><input type="text"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text"></td></tr>
+			<tr style="height:24pt"><td><input type="text"></td><td colspan="2"><input type="text"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text" class="num"></td><td colspan="2"><input type="text"></td></tr>
+			<tr style="height:24pt">
+				<td>TOTAL</td>
+				<td colspan="6"></td>
+				<td colspan="2" class="num"><input type="text" class="num"></td>
+				<td colspan="2">.VAT포함</td>
+			</tr>
+		</table>
+
+		<!-- 제품의 사양 및 특성 -->
+		<table>
+			<tr style="height:27pt"><td colspan="11" class="left bold">*제품의 사양 및 특성*</td></tr>
+			<tr style="height:94.5pt"><td colspan="11" style="vertical-align:top;"><textarea></textarea></td></tr>
+		</table>
+
+		<div class="gap"></div>
+
+		<!-- 인수검증 -->
+		<table>
+			<colgroup>
+				<col style="width:24.16%"><col style="width:9.04%"><col style="width:8.62%"><col style="width:4.23%"><col style="width:4.95%"><col style="width:5.37%"><col style="width:8.19%"><col style="width:8.19%"><col style="width:8.90%"><col style="width:8.19%"><col style="width:10.17%">
+			</colgroup>
+			<tr style="height:28pt">
+				<td colspan="7" rowspan="2" class="section-title">인 수 검 증</td>
+				<td>결</td>
+				<td>작성</td>
+				<td>검토</td>
+				<td>승인</td>
+			</tr>
+			<tr style="height:27pt">
+				<td>재</td>
+				<td></td>
+				<td></td>
+				<td></td>
+			</tr>
+			<tr style="height:23.25pt">
+				<td>검사항목</td>
+				<td>기준치</td>
+				<td colspan="2">검사조건</td>
+				<td colspan="5">측 정 치</td>
+				<td>입고수</td>
+				<td>판정</td>
+			</tr>
+			<tr style="height:24pt">
+				<td rowspan="3">외 관</td>
+				<td>그림 1</td>
+				<td colspan="2">체크검사</td>
+				<td>X1</td>
+				<td>X2</td>
+				<td>X3</td>
+				<td>X4</td>
+				<td>X5</td>
+				<td rowspan="3"><input type="text" class="num"></td>
+				<td rowspan="3">합 격</td>
+			</tr>
+			<tr style="height:14.25pt">
+				<td>or</td>
+				<td colspan="2">n=5, c=0</td>
+				<td rowspan="2"><input type="text" class="num"></td>
+				<td rowspan="2"><input type="text" class="num"></td>
+				<td rowspan="2"><input type="text" class="num"></td>
+				<td rowspan="2"><input type="text" class="num"></td>
+				<td rowspan="2"><input type="text" class="num"></td>
+			</tr>
+			<tr style="height:14.25pt">
+				<td>현 품</td>
+				<td colspan="2">n=5, c=0</td>
+			</tr>
+			<tr style="height:18.75pt">
+				<td class="left">검사 일자 :</td>
+				<td colspan="6"><input type="text"></td>
+				<td rowspan="2">범 례</td>
+				<td>합격:</td>
+				<td colspan="2" class="num">0</td>
+			</tr>
+			<tr style="height:18.75pt">
+				<td class="left">검 사 원 :</td>
+				<td colspan="6"><input type="text"></td>
+				<td>불합격:</td>
+				<td colspan="2" class="num">x</td>
+			</tr>
+		</table>
+
+		<table>
+			<colgroup>
+				<col style="width:24.16%"><col style="width:9.04%"><col style="width:8.62%"><col style="width:4.23%"><col style="width:4.95%"><col style="width:5.37%"><col style="width:8.19%"><col style="width:8.19%"><col style="width:8.90%"><col style="width:8.19%"><col style="width:10.17%">
+			</colgroup>
+			<tr style="height:40pt">
+				<td colspan="7" class="nb"></td>
+				<td colspan="4" class="nb"><img class="logo-img" src="./purchase-order-logo.png" alt="주식회사 화인통상"></td>
+			</tr>
+		</table>
+	</div>
+	<script>
+		(function () {
+			var rows = Array.prototype.filter.call(
+				document.querySelectorAll('table.items tr'),
+				function (tr) { return tr.querySelectorAll('input.num').length === 3; }
+			);
+
+			function digits(v) { return v.replace(/\D/g, ''); }
+			function withComma(v) { return digits(v).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+			rows.forEach(function (tr) {
+				var inputs = tr.querySelectorAll('input.num');
+				var qty = inputs[0], price = inputs[1], amount = inputs[2];
+
+				qty.setAttribute('inputmode', 'numeric');
+				qty.addEventListener('input', function () {
+					this.value = digits(this.value);
+					calc();
+				});
+
+				[price, amount].forEach(function (el) {
+					el.setAttribute('inputmode', 'numeric');
+					el.addEventListener('input', function () {
+						this.value = withComma(this.value);
+					});
+				});
+
+				function calc() {
+					if (amount.dataset.manual === '1') return;
+					amount.value = (qty.value && price.value)
+						? withComma(String(Number(qty.value) * Number(digits(price.value))))
+						: '';
+				}
+
+				price.addEventListener('input', calc);
+				amount.addEventListener('input', function () {
+					amount.dataset.manual = amount.value ? '1' : '';
+				});
+			});
+		})();
+	</script>
+</body>
+</html>
