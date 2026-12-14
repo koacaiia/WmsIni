@@ -135,11 +135,11 @@ async function initFirebaseDatabase() {
 	state.database = getDatabase(firebaseApp);
 }
 
-async function getAppCheckTokenWithRetry(attempts = 3) {
+async function getAppCheckTokenWithRetry(attempts = 3, forceRefresh = false) {
 	let lastError = null;
 	for (let i = 0; i < attempts; i++) {
 		try {
-			return (await getToken(firebaseAppCheck, i > 0)).token;
+			return (await getToken(firebaseAppCheck, forceRefresh || i > 0)).token;
 		} catch (error) {
 			lastError = error;
 			await new Promise(resolve => setTimeout(resolve, 1000 * (i + 1)));
@@ -148,12 +148,33 @@ async function getAppCheckTokenWithRetry(attempts = 3) {
 	throw lastError;
 }
 
-async function fetchDatabaseRest(path) {
-	const idToken = await firebaseAuth.currentUser.getIdToken();
-	const appCheckToken = await getAppCheckTokenWithRetry();
-	const url = `${firebaseConfig.databaseURL}/${path}.json?shallow=true&auth=${encodeURIComponent(idToken)}`;
-	return fetch(url, { cache: "no-store", headers: { "X-Firebase-AppCheck": appCheckToken } });
+async function refreshAppCheckQuietly() {
+	try {
+		await getAppCheckTokenWithRetry(3, true);
+	} catch (error) {
+		console.warn("App Check 토큰 갱신 실패:", error);
+	}
 }
+
+async function fetchDatabaseRest(path) {
+	const buildRequest = async (forceRefresh) => {
+		const idToken = await firebaseAuth.currentUser.getIdToken(forceRefresh);
+		const appCheckToken = await getAppCheckTokenWithRetry(3, forceRefresh);
+		const url = `${firebaseConfig.databaseURL}/${path}.json?shallow=true&auth=${encodeURIComponent(idToken)}`;
+		return fetch(url, { cache: "no-store", headers: { "X-Firebase-AppCheck": appCheckToken } });
+	};
+	const response = await buildRequest(false);
+	if (response.status === 401 || response.status === 403) {
+		return buildRequest(true);
+	}
+	return response;
+}
+
+document.addEventListener("visibilitychange", () => {
+	if (document.visibilityState === "visible" && firebaseAppCheck) {
+		refreshAppCheckQuietly();
+	}
+});
 
 function getVisibleColumnIndexes() {
 	return headers.reduce((indexes, headerLabel, index) => {
