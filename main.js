@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
 import { get, getDatabase, push, ref, remove, set } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
-import { getToken, initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app-check.js";
+import { getToken, initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app-check.js";
 
 const FIREBASE_DB_ROOT_PATH = "wms/consignee";
 const CONSIGNEE_ROW_NODE_KEYS = ["재고목록", "반입일_BL_품목"];
@@ -127,7 +127,7 @@ async function initFirebaseDatabase() {
 		self.FIREBASE_APPCHECK_DEBUG_TOKEN = APP_CHECK_LOCAL_DEBUG_TOKEN;
 	}
 	firebaseAppCheck = initializeAppCheck(firebaseApp, {
-		provider: new ReCaptchaV3Provider(APP_CHECK_SITE_KEY),
+		provider: new ReCaptchaEnterpriseProvider(APP_CHECK_SITE_KEY),
 		isTokenAutoRefreshEnabled: true
 	});
 	firebaseAuth = getAuth(firebaseApp);
@@ -135,11 +135,11 @@ async function initFirebaseDatabase() {
 	state.database = getDatabase(firebaseApp);
 }
 
-async function getAppCheckTokenWithRetry(attempts = 3, forceRefresh = false) {
+async function getAppCheckTokenWithRetry(attempts = 3) {
 	let lastError = null;
 	for (let i = 0; i < attempts; i++) {
 		try {
-			return (await getToken(firebaseAppCheck, forceRefresh || i > 0)).token;
+			return (await getToken(firebaseAppCheck, i > 0)).token;
 		} catch (error) {
 			lastError = error;
 			await new Promise(resolve => setTimeout(resolve, 1000 * (i + 1)));
@@ -148,33 +148,12 @@ async function getAppCheckTokenWithRetry(attempts = 3, forceRefresh = false) {
 	throw lastError;
 }
 
-async function refreshAppCheckQuietly() {
-	try {
-		await getAppCheckTokenWithRetry(3, true);
-	} catch (error) {
-		console.warn("App Check 토큰 갱신 실패:", error);
-	}
-}
-
 async function fetchDatabaseRest(path) {
-	const buildRequest = async (forceRefresh) => {
-		const idToken = await firebaseAuth.currentUser.getIdToken(forceRefresh);
-		const appCheckToken = await getAppCheckTokenWithRetry(3, forceRefresh);
-		const url = `${firebaseConfig.databaseURL}/${path}.json?shallow=true&auth=${encodeURIComponent(idToken)}`;
-		return fetch(url, { cache: "no-store", headers: { "X-Firebase-AppCheck": appCheckToken } });
-	};
-	const response = await buildRequest(false);
-	if (response.status === 401 || response.status === 403) {
-		return buildRequest(true);
-	}
-	return response;
+	const idToken = await firebaseAuth.currentUser.getIdToken();
+	const appCheckToken = await getAppCheckTokenWithRetry();
+	const url = `${firebaseConfig.databaseURL}/${path}.json?shallow=true&auth=${encodeURIComponent(idToken)}`;
+	return fetch(url, { cache: "no-store", headers: { "X-Firebase-AppCheck": appCheckToken } });
 }
-
-document.addEventListener("visibilitychange", () => {
-	if (document.visibilityState === "visible" && firebaseAppCheck) {
-		refreshAppCheckQuietly();
-	}
-});
 
 function getVisibleColumnIndexes() {
 	return headers.reduce((indexes, headerLabel, index) => {
