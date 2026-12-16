@@ -30,9 +30,15 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-left: auto;
   font-size: 12px;
   color: #2a3a4a;
+}
+
+.last-upload-time {
+  margin-left: auto;
+  align-self: center;
+  font-size: 6px;
+  color: #5a6b7d;
 }
 
 .year-select {
@@ -219,6 +225,10 @@ body {
   cursor: pointer;
 }
 
+.sheet-upload-tab {
+  margin-left: auto;
+}
+
 .sheet-tab.active {
   border-color: #2a78b8;
   background: #eaf4ff;
@@ -311,6 +321,31 @@ body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+}
+
+.app-excel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-excel .table-section {
+  flex: 1 1 auto;
+}
+
+.app-excel .select-cell {
+  width: 1%;
+  text-align: center;
+}
+
+.app-excel tr.excel-group-0 td {
+  background: hsl(212, 70%, 95%);
+}
+
+.app-excel tr.excel-group-1 td {
+  background: hsl(212, 70%, 45%);
+  color: #fff;
 }
 
 table {
@@ -711,6 +746,77 @@ tbody tr {
   color: #ffffff;
   font-size: 12px;
   cursor: pointer;
+}
+
+.bulk-register-btn {
+  height: 28px;
+  margin-left: 8px;
+  padding: 0 12px;
+  border: 1px solid #5b8fd6;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #2f5f9e;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bulk-register-popup {
+  width: min(720px, 92vw);
+}
+
+.bulk-register-hint {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: #2a3a4a;
+}
+
+.bulk-register-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 6px 0;
+  font-size: 12px;
+}
+
+.bulk-register-status {
+  margin-top: 8px;
+}
+
+.bulk-register-status-text {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: #2a3a4a;
+}
+
+.bulk-register-progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+}
+
+.excel-validate-header {
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
+.toast-message {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: rgba(30, 40, 55, 0.9);
+  color: #fff;
+  font-size: 12px;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+.bulk-register-file-name {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #2a3a4a;
 }
 
 .list-mode-btn,

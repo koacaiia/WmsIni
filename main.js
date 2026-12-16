@@ -84,7 +84,8 @@ const state = {
 	scheduleLoadedRecords: [],
 	undecidedRecords: [],
 	scheduleColumnFilters: new Map(),
-	summary: { mode: "week", date: "", startDate: "", endDate: "", requestId: 0 }
+	summary: { mode: "week", date: "", startDate: "", endDate: "", requestId: 0 },
+	excelUpload: null
 };
 
 const INCARGO_ROOT_PATH = "DeptName/WareHouseDept2/InCargo";
@@ -1005,6 +1006,608 @@ function openItemTablePopup(parentOverlay) {
 	});
 }
 
+const BULK_REGISTER_COLUMNS = [
+	{ key: "date", label: "입고요청일" },
+	{ key: "consignee", label: "화 주" },
+	{ key: "container", label: "Container" },
+	{ key: "bl", label: "B/L NO" },
+	{ key: "count", label: "차순" },
+	{ key: "spec", label: "컨테이너유형" },
+	{ key: "description", label: "품명" },
+	{ key: "Pqty", label: "Pallet" },
+	{ key: "incargo", label: "Ea" },
+	{ key: "layout", label: "팔레트/수량" },
+	{ key: "remark", label: "비고" }
+];
+
+// Pasted Date may be a day only ("15(월)") and is placed into the given year/month.
+function toBulkRegisterDate(value, year, month) {
+	const cleaned = value.replace(/\(.*?\)/g, "").trim();
+	return /^\d{1,2}$/.test(cleaned) ? `${year}-${month}-${cleaned.padStart(2, "0")}` : cleaned;
+}
+
+// Parses tab-separated rows (e.g. copied from Excel) in BULK_REGISTER_COLUMNS order.
+// A leading "Date" header row is skipped. Returns { records, errors }.
+function parseBulkRegisterText(text, year, month) {
+	const records = [];
+	const errors = [];
+	text.split(/\r?\n/).forEach((line, lineIndex) => {
+		if (!line.trim()) {
+			return;
+		}
+		const cells = line.split("\t").map((cell) => cell.trim());
+		if (lineIndex === 0 && cells[0] === "Date") {
+			return;
+		}
+		const lineNo = lineIndex + 1;
+		if (cells.length > BULK_REGISTER_COLUMNS.length) {
+			errors.push(`${lineNo}행: 열이 ${BULK_REGISTER_COLUMNS.length}개를 초과합니다.`);
+			return;
+		}
+		const record = Object.fromEntries(BULK_REGISTER_COLUMNS.map(({ key }, index) => [key, cells[index] ?? ""]));
+		const emptyLabels = BULK_REGISTER_COLUMNS
+			.filter(({ key }) => !OPTIONAL_NEW_RECORD_KEYS.has(key) && !record[key])
+			.map(({ label }) => label);
+		if (emptyLabels.length) {
+			errors.push(`${lineNo}행: 공란 항목 - ${emptyLabels.join(", ")}`);
+			return;
+		}
+		record.date = toBulkRegisterDate(record.date, year, month);
+		record.spec = record.spec.replace(/['"`]/g, "p");
+		records.push(record);
+	});
+	return { records, errors };
+}
+
+// Builds an object keyed by the converted header labels, e.g. { "차순": "1", "B/L NO": "..." }.
+function buildBulkRegisterObject(record) {
+	return Object.fromEntries(BULK_REGISTER_COLUMNS.map(({ key, label }) => [label, record[key]]));
+}
+
+function openBulkRegisterPopup() {
+	if (document.querySelector(".bulk-register-overlay")) {
+		return;
+	}
+	const overlay = document.createElement("div");
+	overlay.className = "row-edit-overlay bulk-register-overlay";
+	overlay.innerHTML = `
+		<div class="row-edit-popup bulk-register-popup" role="dialog" aria-modal="true" aria-label="일괄등록">
+			<header class="row-edit-header">일괄등록</header>
+			<div class="row-edit-body">
+				<input type="file" class="bulk-register-input" accept=".xlsx,.xls,.csv" aria-label="일괄등록 파일 선택">
+				<div class="bulk-register-status" hidden>
+					<p class="bulk-register-status-text">파일 변환중...</p>
+					<progress class="bulk-register-progress" max="100" value="0"></progress>
+				</div>
+			</div>
+			<footer class="row-edit-footer">
+				<button type="button" class="new-record-cancel">취소</button>
+			</footer>
+		</div>
+	`;
+	document.body.append(overlay);
+	makePopupDraggable(overlay);
+
+	const input = overlay.querySelector(".bulk-register-input");
+	input.focus();
+
+	input.addEventListener("change", async () => {
+		const file = input.files[0];
+		if (!file) {
+			return;
+		}
+		const statusBox = overlay.querySelector(".bulk-register-status");
+		const progress = overlay.querySelector(".bulk-register-progress");
+		statusBox.hidden = false;
+		input.disabled = true;
+		try {
+			state.excelUpload = await readUploadedExcelFile(file, (percent) => {
+				progress.value = percent;
+			});
+			state.activeView = "excel-upload";
+			overlay.remove();
+			renderTable();
+		} catch (error) {
+			console.error("엑셀 파일 읽기 실패", error);
+			statusBox.hidden = true;
+			input.disabled = false;
+			input.value = "";
+		}
+	});
+
+	overlay.addEventListener("click", (event) => {
+		if (event.target.closest(".new-record-cancel")) {
+			overlay.remove();
+		}
+	});
+}
+
+let sheetJsModulePromise = null;
+
+function loadSheetJs() {
+	sheetJsModulePromise ??= import("https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs");
+	return sheetJsModulePromise;
+}
+
+async function readUploadedExcelFile(file, onProgress = () => {}) {
+	onProgress(10);
+	const XLSX = await loadSheetJs();
+	onProgress(30);
+	const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+	onProgress(60);
+	const sheetRows = Object.fromEntries(
+		workbook.SheetNames.map((name, index) => {
+			const rows = tagRowGroups(trimRowsToSequence(XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, defval: "" })));
+			onProgress(60 + Math.round(((index + 1) / workbook.SheetNames.length) * 35));
+			return [name, rows];
+		})
+	);
+	onProgress(100);
+	return { fileName: file.name, sheetNames: workbook.SheetNames, sheetRows, activeSheet: workbook.SheetNames[0] ?? "" };
+}
+
+// Each body row gets a group from 컨테이너유형: a new group starts at each non-empty value, and empty (merged) cells stay in the previous group.
+// Rows split during verification keep the group through copyRow.
+function tagRowGroups(rows) {
+	const containerIndex = findBulkHeaderIndex(rows[0] ?? [], "container");
+	let group = 0;
+	rows.slice(1).forEach((row) => {
+		const containerValue = containerIndex >= 0 ? String(row[containerIndex] ?? "").trim() : "";
+		if (containerIndex < 0 || containerValue !== "" || group === 0) {
+			group += 1;
+		}
+		row.group = group;
+	});
+	return rows;
+}
+
+function copyRow(row) {
+	const copy = [...row];
+	copy.group = row.group;
+	return copy;
+}
+
+// Keeps the header and body rows up to the last row that has a 차순 value. Sheets without a 차순 column are kept as-is.
+function trimRowsToSequence(rows) {
+	if (!rows.length) {
+		return rows;
+	}
+	const sequenceIndex = rows[0].findIndex((value) => String(value).trim() === "차순");
+	if (sequenceIndex < 0) {
+		return rows;
+	}
+	let lastIndex = 0;
+	rows.forEach((row, index) => {
+		if (index > 0 && String(row[sequenceIndex] ?? "").trim()) {
+			lastIndex = index;
+		}
+	});
+	return rows.slice(0, lastIndex + 1);
+}
+
+// A comma without "-" in the cell is treated as a thousands separator (e.g. "1,000"), not a 품명 list.
+function isThousandsSeparatedValue(text) {
+	return /,(?!\s)/.test(text) && !text.includes("-");
+}
+
+// Verification only applies to rows whose 차순 is 50 or less.
+const VERIFY_SEQUENCE_LIMIT = 50;
+
+function isWithinVerifyLimit(row, sequenceIndex) {
+	if (sequenceIndex < 0) {
+		return true;
+	}
+	const sequence = Number(String(row[sequenceIndex] ?? "").trim());
+	return Number.isNaN(sequence) || sequence <= VERIFY_SEQUENCE_LIMIT;
+}
+
+// Fills blank B/L NO cells from the row above. Runs only when the B/L NO header is clicked.
+function fillDownRows(rows, kind) {
+	if (!rows.length) {
+		return rows;
+	}
+	const [headerRow, ...bodyRows] = rows;
+	const fillIndex = findBulkHeaderIndex(headerRow, kind);
+	const sequenceIndex = headerRow.findIndex((value) => String(value).trim() === "차순");
+	if (fillIndex < 0) {
+		return rows;
+	}
+	const result = [];
+	for (const row of bodyRows) {
+		const copy = copyRow(row);
+		if (sequenceIndex >= 0 && !String(copy[sequenceIndex] ?? "").trim()) {
+			result.push(...bodyRows.slice(result.length).map((rest) => copyRow(rest)));
+			break;
+		}
+		if (!isWithinVerifyLimit(copy, sequenceIndex)) {
+			result.push(copy);
+			continue;
+		}
+		const previousRow = result[result.length - 1];
+		if (!String(copy[fillIndex] ?? "").trim() && previousRow) {
+			copy[fillIndex] = previousRow[fillIndex];
+		}
+		result.push(copy);
+	}
+	return [headerRow, ...result];
+}
+
+function findBulkHeaderIndex(headerRow, kind) {
+	if (kind === "bl") {
+		return headerRow.findIndex((value) => String(value).replace(/\s/g, "").toUpperCase() === "B/LNO");
+	}
+	if (kind === "container") {
+		return headerRow.findIndex((value) => String(value).replace(/\s/g, "") === "컨테이너유형");
+	}
+	return headerRow.findIndex((value) => String(value).trim() === "품명");
+}
+
+// Splits comma-separated 품명 into one row per item. Runs only when the 품명 header is clicked.
+function splitProductRows(rows) {
+	if (!rows.length) {
+		return rows;
+	}
+	const [headerRow, ...bodyRows] = rows;
+	const productIndex = findBulkHeaderIndex(headerRow, "product");
+	const sequenceIndex = headerRow.findIndex((value) => String(value).trim() === "차순");
+	const result = [];
+	bodyRows.forEach((row) => {
+		const copy = copyRow(row);
+		if (productIndex < 0 || !isWithinVerifyLimit(copy, sequenceIndex)) {
+			result.push(copy);
+			return;
+		}
+		let productText = String(copy[productIndex] ?? "").trim();
+		const previousTextPrefix = result
+			.slice()
+			.reverse()
+			.map((previousRow) => String(previousRow[productIndex] ?? "").split(/\d/)[0].trim())
+			.find(Boolean);
+		if (/^\d/.test(productText) && previousTextPrefix) {
+			productText = `${previousTextPrefix} ${productText}`;
+			copy[productIndex] = productText;
+		}
+		if (isThousandsSeparatedValue(productText)) {
+			result.push(copy);
+			return;
+		}
+		const productNames = productText
+			.split(/(?<!\d),|,(?!\d{3}(?!\d))/)
+			.map((name) => name.trim())
+			.filter(Boolean)
+			.map((name, index, names) => {
+				const previousText = names
+					.slice(0, index)
+					.reverse()
+					.map((previous) => previous.split(/\d/)[0].trim())
+					.find(Boolean) ?? "";
+				return /^\d/.test(name) && previousText ? `${previousText} ${name}` : name;
+			});
+		if (!productNames.length) {
+			result.push(copy);
+			return;
+		}
+		productNames.forEach((name) => {
+			const piece = [...copy.slice(0, productIndex), name, ...copy.slice(productIndex + 1)];
+			piece.group = copy.group;
+			result.push(piece);
+		});
+	});
+	// Cuts the last English letter from 품명, pastes it into 컨테이너유형, and stores the number before it in Pallet (P) or Ea (B).
+	const containerIndex = findBulkHeaderIndex(headerRow, "container");
+	result.forEach((row) => {
+		if (productIndex < 0) {
+			return;
+		}
+		const match = String(row[productIndex] ?? "").trim().match(/(\d*)\s*([A-Za-z])$/);
+		if (!match) {
+			return;
+		}
+		const [, count, letter] = match;
+		const upperLetter = letter.toUpperCase();
+		row[productIndex] = String(row[productIndex]).trim().slice(0, -1).trim();
+		if (containerIndex >= 0) {
+			row[containerIndex] = `${String(row[containerIndex] ?? "").replace(/`/g, "")}${upperLetter}`;
+		}
+		if (upperLetter === "P") {
+			row.extra = { Pallet: count, Ea: "0" };
+		} else if (upperLetter === "B") {
+			row.extra = { Ea: count, Pallet: "0" };
+		}
+	});
+	// After verification, 품명 keeps only the text before "-", and Container is set to 미정_<group>_코만.
+	result.forEach((row) => {
+		if (productIndex >= 0) {
+			row[productIndex] = String(row[productIndex] ?? "").split("-")[0].trim();
+		}
+		row.extra = { ...row.extra, Container: `미정_${row.group}_코만` };
+	});
+	return [headerRow, ...result];
+}
+
+function showToast(message, duration = 2500) {
+	const toast = document.createElement("div");
+	toast.className = "toast-message";
+	toast.textContent = message;
+	document.body.append(toast);
+	setTimeout(() => toast.remove(), duration);
+}
+
+function openVerifyPopup() {
+	const overlay = document.createElement("div");
+	overlay.className = "row-edit-overlay excel-verify-overlay";
+	overlay.innerHTML = `
+		<div class="row-edit-popup bulk-register-popup" role="dialog" aria-modal="true" aria-label="정규화 검증">
+			<header class="row-edit-header">정규화 검증</header>
+			<div class="row-edit-body">
+				<div class="bulk-register-status">
+					<p class="bulk-register-status-text">정규화 검증 중...</p>
+					<progress class="bulk-register-progress"></progress>
+					<p class="bulk-register-status-text excel-verify-elapsed">경과 시간 0초</p>
+				</div>
+			</div>
+			<footer class="row-edit-footer"></footer>
+		</div>
+	`;
+	document.body.append(overlay);
+	return {
+		setElapsed(seconds) {
+			overlay.querySelector(".excel-verify-elapsed").textContent = `경과 시간 ${seconds}초`;
+		},
+		showResult({ elapsed, before, added, total }) {
+			overlay.querySelector(".row-edit-body").innerHTML = `
+				<div class="bulk-register-status">
+					<p class="bulk-register-status-text">기존 row count: ${before}</p>
+					<p class="bulk-register-status-text">신규 row count: ${added}</p>
+					<p class="bulk-register-status-text">total row count: ${total}</p>
+					<p class="bulk-register-status-text">경과 시간 ${elapsed}초</p>
+				</div>
+			`;
+			overlay.querySelector(".row-edit-footer").innerHTML = `<button type="button" class="new-record-cancel excel-verify-confirm">확인</button>`;
+			overlay.querySelector(".excel-verify-confirm").addEventListener("click", () => overlay.remove());
+		},
+	};
+}
+
+// Maps the selected sheet rows to schedule records: header text -> node key.
+function normalizeUploadDate(value) {
+	const pad = (number) => String(number).padStart(2, "0");
+	const format = (year, month, day) => `${year}-${pad(month)}-${pad(day)}`;
+	// Excel stores dates as serial numbers when the cell is not formatted as text.
+	if (typeof value === "number") {
+		const date = new Date(Date.UTC(1899, 11, 30) + value * 86400000);
+		return format(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+	}
+	// Keep only the digits; the last number is the day, and year/month come from today.
+	const numbers = String(value ?? "").match(/\d+/g);
+	if (!numbers) {
+		return UNDECIDED_DATE;
+	}
+	const today = new Date();
+	return format(today.getFullYear(), today.getMonth() + 1, Number(numbers[numbers.length - 1]));
+}
+
+// Maps the selected sheet rows to schedule records: header text -> node key.
+function buildExcelUploadRecords(rows, selectedIndexes) {
+	const headerRow = rows[0] ?? [];
+	const headerIndex = (label) => headerRow.findIndex((value) => String(value).replace(/\s/g, "") === label);
+	const dateHeaderIndex = headerRow.findIndex((value) => String(value).replace(/\s/g, "").includes("입고요청일"));
+	const indexes = {
+		count: headerIndex("차순"),
+		date: dateHeaderIndex >= 0 ? dateHeaderIndex : headerRow.findIndex((value) => String(value).replace(/\s/g, "").includes("입고")),
+		remark: headerIndex("특이사항"),
+		spec: findBulkHeaderIndex(headerRow, "container"),
+		bl: findBulkHeaderIndex(headerRow, "bl"),
+		description: findBulkHeaderIndex(headerRow, "product"),
+	};
+	const cell = (row, index) => (index >= 0 ? String(row[index] ?? "").trim() : "");
+	return selectedIndexes.map((bodyIndex) => {
+		const row = rows[bodyIndex + 1];
+		return {
+			date: normalizeUploadDate(row[indexes.date]),
+			count: cell(row, indexes.count),
+			spec: cell(row, indexes.spec).replace(/[^A-Za-z0-9]/g, ""),
+			bl: cell(row, indexes.bl),
+			remark: cell(row, indexes.remark),
+			description: cell(row, indexes.description),
+			container: row.extra?.Container ?? "",
+			incargo: row.extra?.Ea ?? "",
+			Pqty: row.extra?.Pallet ?? "",
+			consignee: "코만",
+		};
+	});
+}
+
+async function uploadSelectedExcelRows() {
+	const upload = state.excelUpload;
+	const section = app.querySelector(".app-excel");
+	if (!upload || !section) {
+		return;
+	}
+	const selectedIndexes = Array.from(section.querySelectorAll(".excel-row-select:checked")).map((input) =>
+		Number(input.closest("tr").dataset.rowIndex)
+	);
+	if (!selectedIndexes.length) {
+		showToast("선택된 row가 없습니다.");
+		return;
+	}
+	const records = buildExcelUploadRecords(upload.sheetRows[upload.activeSheet] ?? [], selectedIndexes);
+	if (!window.confirm(`선택된 ${records.length}건을 업로드합니다.\n\n계속하시겠습니까?`)) {
+		return;
+	}
+	const existing = [];
+	for (const record of records) {
+		const snapshot = await get(ref(state.database, buildScheduleRecordPath(record.date, record.consignee, getScheduleNodeKey(record))));
+		if (snapshot.exists()) {
+			existing.push(record.description);
+		}
+	}
+	if (existing.length && !window.confirm(`이미 등록된 품명 ${existing.length}건을 덮어씁니다.\n\n${existing.join(", ")}\n\n계속하시겠습니까?`)) {
+		return;
+	}
+	try {
+		// Sequential upload, one node per selected row.
+		for (const record of records) {
+			await set(
+				ref(state.database, buildScheduleRecordPath(record.date, record.consignee, getScheduleNodeKey(record))),
+				{ ...buildScheduleNodeValue(record), working: "" }
+			);
+		}
+	} catch (error) {
+		showToast(error.message || "업로드 중 오류가 발생했습니다.");
+		return;
+	}
+	state.scheduleYears = [];
+	showToast(`${records.length}건 업로드 완료`);
+}
+
+function renderExcelUploadView() {
+	const section = app.querySelector(".app-excel");
+	const upload = state.excelUpload;
+	if (!section || !upload) {
+		return;
+	}
+	const rows = upload.sheetRows[upload.activeSheet] ?? [];
+	const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
+	const [headerRow = [], ...bodyRows] = rows;
+	const blHeaderIndex = findBulkHeaderIndex(headerRow, "bl");
+	const productHeaderIndex = findBulkHeaderIndex(headerRow, "product");
+	const containerHeaderIndex = findBulkHeaderIndex(headerRow, "container");
+	const EXCEL_EXTRA_COLUMNS = ["Container", "Ea", "Pallet"];
+	// Two alternating blue shades by group.
+	const EXCEL_GROUP_SHADES = 2;
+	const headHtml = Array.from({ length: width }, (_, index) => {
+		const kind = index === blHeaderIndex ? "bl" : index === containerHeaderIndex ? "container" : index === productHeaderIndex ? "product" : "";
+		const attributes = kind ? ` class="excel-validate-header" data-validate="${kind}" title="verification"` : "";
+		return `<th${attributes}>${escapeHtml(String(headerRow[index] ?? ""))}</th>`;
+	}).join("");
+	// Only the first 50 body rows are rendered; scrolling past them shows a toast instead of loading more.
+	const EXCEL_ROW_LIMIT = 50;
+	const EXCEL_CONTAINER_SHEET_NAME = "화인";
+	const totalColumns = width + EXCEL_EXTRA_COLUMNS.length + 1;
+	const rowHtml = (row, index) => `<tr data-row-index="${index}" class="excel-group-${(row.group ?? 0) % EXCEL_GROUP_SHADES}"><td class="select-cell"><input type="checkbox" class="excel-row-select"></td>${Array.from({ length: width }, (_, index) => `<td>${escapeHtml(String(row[index] ?? "").replace(index === containerHeaderIndex ? /[^A-Za-z0-9]/g : /$^/g, ""))}</td>`).join("")}${EXCEL_EXTRA_COLUMNS.map((label) => `<td>${escapeHtml(String(row.extra?.[label] ?? ""))}</td>`).join("")}</tr>`;
+	const initialBodyHtml = bodyRows.length
+		? bodyRows.slice(0, EXCEL_ROW_LIMIT).map(rowHtml).join("")
+		: `<tr><td class="empty" colspan="${totalColumns}">데이터가 없습니다.</td></tr>`;
+	const sheetTabsHtml = upload.sheetNames
+		.map((name) => `<button class="sheet-tab ${name === upload.activeSheet ? "active" : ""}" type="button" data-excel-sheet="${escapeHtml(name)}">${name === EXCEL_CONTAINER_SHEET_NAME ? "verification" : escapeHtml(name)}</button>`)
+		.join("");
+	const columnWeights = [5, 1, 5, 1, 3, 5, 5];
+	const productNameIndex = Math.max(0, headerRow.findIndex((value) => String(value).trim() === "품명"));
+	const requestDateIndex = headerRow.findIndex((value) => String(value).trim() === "입고요청일");
+	const weightOf = (index) => (columnWeights[index] ?? 1) * (index === productNameIndex ? 1.5 : 1) * (index === requestDateIndex ? 0.5 : 1);
+	const extraWeightOf = (label) => (label === "Ea" || label === "Pallet" ? 1.5 : 3);
+	const widthWeights = [1, ...Array.from({ length: width }, (_, index) => weightOf(index)), ...EXCEL_EXTRA_COLUMNS.map((label) => extraWeightOf(label))];
+	const totalWeight = widthWeights.reduce((sum, weight) => sum + weight, 0);
+	const colgroupHtml = widthWeights.map((weight) => `<col style="width:${(weight / totalWeight) * 100}%">`).join("");
+	section.innerHTML = `
+		<section class="table-section">
+			<div class="sheet-tabs">${sheetTabsHtml}<button class="sheet-tab sheet-upload-tab" type="button" title="파일 업로드">Upload</button></div>
+			<div class="table-wrap">
+				<table style="table-layout:fixed;width:100%;">
+					<colgroup>${colgroupHtml}</colgroup>
+					<thead><tr><th class="select-cell"></th>${headHtml}${EXCEL_EXTRA_COLUMNS.map((label) => `<th>${label}</th>`).join("")}</tr></thead>
+					<tbody>${initialBodyHtml}</tbody>
+				</table>
+			</div>
+		</section>
+	`;
+	const tableWrap = section.querySelector(".table-wrap");
+	let limitToastShown = false;
+	tableWrap.addEventListener("scroll", () => {
+		if (bodyRows.length <= EXCEL_ROW_LIMIT || limitToastShown) {
+			return;
+		}
+		if (tableWrap.scrollTop + tableWrap.clientHeight >= tableWrap.scrollHeight - 20) {
+			limitToastShown = true;
+			showToast(`${EXCEL_ROW_LIMIT}행까지만 표시됩니다. (전체 ${bodyRows.length}행)`);
+		}
+	});
+	section.querySelector(".sheet-upload-tab").addEventListener("click", uploadSelectedExcelRows);
+	// Holding a row checkbox for 2 seconds checks that row and every row after it.
+	const EXCEL_LONG_PRESS_MS = 2000;
+	let longPressTimer = null;
+	let longPressFired = false;
+	tableWrap.addEventListener("pointerdown", (event) => {
+		const checkbox = event.target.closest(".excel-row-select");
+		if (!checkbox) {
+			return;
+		}
+		longPressFired = false;
+		clearTimeout(longPressTimer);
+		longPressTimer = setTimeout(() => {
+			longPressFired = true;
+			const rowsFromHere = Array.from(checkbox.closest("tr").parentElement.children);
+			rowsFromHere.slice(rowsFromHere.indexOf(checkbox.closest("tr"))).forEach((row) => {
+				const input = row.querySelector(".excel-row-select");
+				if (input) {
+					input.checked = true;
+				}
+			});
+		}, EXCEL_LONG_PRESS_MS);
+	});
+	["pointerup", "pointerleave", "pointercancel"].forEach((type) =>
+		tableWrap.addEventListener(type, () => clearTimeout(longPressTimer))
+	);
+	tableWrap.addEventListener("click", (event) => {
+		if (event.target.closest(".excel-row-select") && longPressFired) {
+			event.preventDefault();
+			longPressFired = false;
+		}
+	});
+	section.querySelectorAll("[data-excel-sheet]").forEach((button) => {
+		button.addEventListener("click", () => {
+			upload.activeSheet = button.dataset.excelSheet;
+			const sheetName = upload.activeSheet;
+			upload.validated ??= {};
+			if (sheetName !== EXCEL_CONTAINER_SHEET_NAME) {
+				renderExcelUploadView();
+				return;
+			}
+			const rowsBefore = (upload.sheetRows[sheetName] ?? []).length - 1;
+			const verifyPopup = openVerifyPopup();
+			const startedAt = performance.now();
+			const elapsedSeconds = () => Math.floor((performance.now() - startedAt) / 1000);
+			const timer = setInterval(() => verifyPopup.setElapsed(elapsedSeconds()), 1000);
+			// Deferred so the popup paints before the work runs.
+			setTimeout(() => {
+				["bl", "container", "product"].forEach((kind) => {
+					const key = `${sheetName}:${kind}`;
+					if (!upload.validated[key]) {
+						const sheetRows = upload.sheetRows[sheetName] ?? [];
+						upload.sheetRows[sheetName] = kind === "product" ? splitProductRows(sheetRows) : fillDownRows(sheetRows, kind);
+						upload.validated[key] = true;
+					}
+				});
+				clearInterval(timer);
+				const rowsAfter = (upload.sheetRows[sheetName] ?? []).length - 1;
+				renderExcelUploadView();
+				verifyPopup.showResult({
+					elapsed: elapsedSeconds(),
+					before: rowsBefore,
+					added: rowsAfter - rowsBefore,
+					total: rowsAfter,
+				});
+			}, 0);
+		});
+	});
+	// Each validation runs once per sheet, when its header is clicked.
+	upload.validated ??= {};
+	section.querySelectorAll("[data-validate]").forEach((header) => {
+		header.addEventListener("click", () => {
+			const kind = header.dataset.validate;
+			const key = `${upload.activeSheet}:${kind}`;
+			if (upload.validated[key]) {
+				return;
+			}
+			const sheetRows = upload.sheetRows[upload.activeSheet] ?? [];
+			upload.sheetRows[upload.activeSheet] = kind === "product" ? splitProductRows(sheetRows) : fillDownRows(sheetRows, kind);
+			upload.validated[key] = true;
+			renderExcelUploadView();
+		});
+	});
+}
+
 function openNewRecordPopup(prefill = {}) {
 	const fieldHeaders = Array.from(app.querySelectorAll(".schedule-table thead th[data-key]"));
 	if (!fieldHeaders.length || document.querySelector(".new-record-overlay")) {
@@ -1032,6 +1635,7 @@ function openNewRecordPopup(prefill = {}) {
 					<p class="new-list-preview"></p>
 				</div>
 				<ol class="new-list"></ol>
+				<p class="new-record-path"></p>
 			</div>
 			<footer class="row-edit-footer">
 				<span class="new-record-message"></span>
@@ -1055,6 +1659,20 @@ function openNewRecordPopup(prefill = {}) {
 	const items = [];
 
 	const collectForm = () => collectFormValues(overlay);
+	// Shows the Firebase path (key included) that the current form will be saved to.
+	const pathEl = overlay.querySelector(".new-record-path");
+	const updateStoragePath = () => {
+		const values = collectForm();
+		if (!values.date || !values.consignee) {
+			pathEl.textContent = "";
+			return;
+		}
+		const key = getScheduleNodeKey(values);
+		pathEl.textContent = `저장 경로: ${buildScheduleRecordPath(values.date, values.consignee, key)}`;
+	};
+	overlay.addEventListener("input", updateStoragePath);
+	overlay.addEventListener("change", updateStoragePath);
+	updateStoragePath();
 	const getBatch = () => {
 		const field = overlay.querySelector('input[name="new-list-type"]:checked')?.value;
 		const count = Number(countInput.value);
@@ -1239,6 +1857,30 @@ async function loadSheetRowsFromDatabase(sheetName, forceReload = false) {
 	state.sheetRowsByName[sheetName] = parseRowsFromSheetNode(sheetSnapshot.val());
 }
 
+const LAST_UPLOAD_REPO_API = "https://api.github.com/repos/koacaiia/WmsIni/commits/main";
+let lastUploadTimePromise = null;
+
+// Reads the latest commit time from GitHub; the browser cannot read local git history.
+function loadLastUploadTime(element) {
+	if (!element) {
+		return;
+	}
+	lastUploadTimePromise ??= fetch(LAST_UPLOAD_REPO_API, { headers: { Accept: "application/vnd.github+json" } })
+		.then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
+		.then((data) => {
+			const date = new Date(data.commit.committer.date);
+			const pad = (number) => String(number).padStart(2, "0");
+			return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+		})
+		.catch(() => {
+			lastUploadTimePromise = null;
+			return "확인 불가";
+		});
+	lastUploadTimePromise.then((text) => {
+		element.textContent = `최종 업로드: ${text}`;
+	});
+}
+
 function renderTable() {
 	if (!app) {
 		return;
@@ -1304,20 +1946,26 @@ function renderTable() {
 			? `<div class="app-purchase-wrap" style="display:flex;gap:12px;align-items:stretch;flex:1 1 auto;min-height:0;"><section class="app-purchase-order" style="flex:3 1 0;min-width:0;"><iframe class="purchase-order-frame" src="./purchase-order.html" title="구매발주서" style="width:100%;height:100%;border:none;background:#fff;"></iframe></section><section class="app-purchase-summary" style="flex:2 1 0;min-width:0;"></section></div>`
 		: state.activeView === "summary"
 			? `<section class="app-summary"></section>`
-			: `<section class="app-schedule"></section>`;
+			: state.activeView === "excel-upload"
+				? `<section class="app-excel"></section>`
+				: `<section class="app-schedule"></section>`;
 	const summaryTabHtml = state.summaryTabOpen
 		? `<button class="sheet-tab view-tab ${state.activeView === "summary" ? "active" : ""}" type="button" data-view="summary">${SUMMARY_TAB_LABEL}</button>`
+		: "";
+	const uploadTabHtml = state.excelUpload
+		? `<button class="sheet-tab view-tab ${state.activeView === "excel-upload" ? "active" : ""}" type="button" data-view="excel-upload" title="${escapeHtml(state.excelUpload.fileName)}">${escapeHtml(state.excelUpload.fileName)}</button>`
 		: "";
 	const excelTabHtml = state.activeView === "schedule"
 		? `<button class="sheet-tab excel-export-tab" type="button" title="현재 스케줄 표를 Excel 파일로 내보내기">Excel File 생성</button>`
 		: "";
 	const yearPickerHtml = state.activeView === "schedule"
-		? `<label class="year-picker">년도 <select class="year-select" aria-label="년도 선택">${buildYearOptionsHtml()}</select></label><button type="button" class="new-record-btn">신규자료+</button><button type="button" class="list-mode-btn" data-mode="edit">목록수정</button><button type="button" class="list-mode-btn" data-mode="delete">목록삭제</button><button type="button" class="summary-open-btn">입고요약</button>`
+		? `<label class="year-picker">년도 <select class="year-select" aria-label="년도 선택">${buildYearOptionsHtml()}</select></label><button type="button" class="new-record-btn">신규자료+</button><button type="button" class="bulk-register-btn">일괄등록</button><button type="button" class="list-mode-btn" data-mode="edit">목록수정</button><button type="button" class="list-mode-btn" data-mode="delete">목록삭제</button><button type="button" class="summary-open-btn">입고요약</button>`
 		: "";
 	app.innerHTML = `
-		<div class="view-tabs">${viewTabsHtml}${summaryTabHtml}${excelTabHtml}${yearPickerHtml}</div>
+		<div class="view-tabs">${viewTabsHtml}${summaryTabHtml}${uploadTabHtml}${excelTabHtml}<span class="last-upload-time">최종 업로드: 확인 중</span>${yearPickerHtml}</div>
 		${contentHtml}
 	`;
+	loadLastUploadTime(app.querySelector(".last-upload-time"));
 
 	if (state.activeView === "stock") {
 		const stockFragment = document.getElementById("stock-view-template").content.cloneNode(true);
@@ -1340,6 +1988,7 @@ function renderTable() {
 	if (state.activeView === "schedule") {
 		loadScheduleView();
 		app.querySelector(".new-record-btn")?.addEventListener("click", openNewRecordPopup);
+		app.querySelector(".bulk-register-btn")?.addEventListener("click", openBulkRegisterPopup);
 		app.querySelector(".excel-export-tab")?.addEventListener("click", exportScheduleTableToExcel);
 		app.querySelectorAll(".list-mode-btn").forEach((button) => {
 			button.addEventListener("click", () => setListMode(button.dataset.mode));
@@ -1350,6 +1999,9 @@ function renderTable() {
 	app.querySelector(".summary-open-btn")?.addEventListener("click", openSummaryTab);
 	if (state.activeView === "summary") {
 		loadSummaryView();
+	}
+	if (state.activeView === "excel-upload") {
+		renderExcelUploadView();
 	}
 
 	Array.from(app.querySelectorAll(".view-tab[data-view]")).forEach((button) => {
@@ -1405,8 +2057,8 @@ function renderTable() {
 
 	app.querySelector("tbody")?.addEventListener("click", (event) => {
 		const selectCell = event.target.closest("td.select-cell");
-		if (selectCell) {
-			const radio = selectCell.querySelector('input[type="radio"]');
+		const radio = selectCell?.querySelector('input[type="radio"]');
+		if (radio) {
 			const rowIndex = Number(selectCell.parentElement.dataset.rowIndex);
 			const selected = !state.selectedRowIndices.has(rowIndex);
 			radio.checked = selected;
@@ -1965,7 +2617,9 @@ function buildScheduleRecordPath(date, consignee, recordKey) {
 }
 
 function getScheduleNodeKey(record) {
-	return `${record.date}_${record.bl ?? ""}_${record.description ?? ""}_${record.container ?? ""}_${record.count ?? ""}_Container`;
+	// Firebase keys cannot contain . # $ [ ] / and line breaks.
+	const clean = (value) => String(value ?? "").replace(/[.#$[\]/\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+	return `${record.date}_${clean(record.bl)}_${clean(record.description)}_${clean(record.container)}_${clean(record.count)}_Container`;
 }
 
 function buildScheduleNodeValue(record) {
