@@ -799,6 +799,11 @@ tbody tr {
   text-decoration: underline dotted;
 }
 
+.cargo-year-message {
+  white-space: pre-line;
+  margin: 8px 0;
+}
+
 .toast-message {
   position: fixed;
   left: 50%;
@@ -808,9 +813,9 @@ tbody tr {
   border-radius: 6px;
   background: rgba(30, 40, 55, 0.9);
   color: #fff;
-  font-size: 12px;
-  z-index: 1000;
-  pointer-events: none;
+  white-space: pre-line;
+  text-align: center;
+  z-index: 3000;
 }
 
 .bulk-register-file-name {

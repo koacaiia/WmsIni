@@ -628,7 +628,7 @@ async function openCargoTrackingWindow(blNo, blYy = "") {
 }
 
 
-function askCargoTrackingYear() {
+function askCargoTrackingYear(message = "") {
 	return new Promise((resolve) => {
 		const currentYear = new Date().getFullYear();
 		const years = [currentYear + 1, currentYear, currentYear - 1, currentYear - 2];
@@ -637,6 +637,7 @@ function askCargoTrackingYear() {
 		dialog.innerHTML = `
 			<form method="dialog">
 				<h3>조회 년도 선택</h3>
+				${message ? `<p class="cargo-year-message">${escapeHtml(message)}</p>` : ""}
 				<select class="cargo-year-select">
 					${years.map((year) => `<option value="${year}"${year === currentYear ? " selected" : ""}>${year}년</option>`).join("")}
 				</select>
@@ -693,42 +694,87 @@ function parseContainerInfo(xmlText) {
 	});
 }
 
-document.addEventListener("click", async (event) => {
+const BL_EXTRACT_LONG_PRESS_MS = 2000;
+let blExtractPressStart = 0;
+
+document.addEventListener("pointerdown", (event) => {
+	if (event.target.closest(".bl-extract-button")) {
+		blExtractPressStart = Date.now();
+	}
+});
+
+document.addEventListener("click", (event) => {
 	const button = event.target.closest(".bl-extract-button");
 	if (button) {
-		const blNo = button.closest(".bl-field").querySelector('[data-key="bl"]').value.trim();
-		const blYy = await askCargoTrackingYear();
-		if (!blYy) {
-			return;
-		}
-		try {
-			const xmlText = await fetchCargoTrackingXml(blNo, blYy);
-			const prefill = buildCargoPrefill(xmlText, blNo);
-			const cargMtNo = new DOMParser()
-				.parseFromString(xmlText, "application/xml")
-				.getElementsByTagName("cargMtNo")[0]?.textContent.trim();
-			const containers = cargMtNo
-				? parseContainerInfo(await fetchContainerInfoXml(cargMtNo))
-				: [];
-			if (!cargMtNo) {
-				console.warn("cargMtNo를 찾지 못해 컨테이너 정보를 조회하지 않았습니다.");
-			}
-			console.log("컨테이너 정보", containers);
-			prefill.containers = containers;
-			prefill.spec = containers[0] ? mapContainerSpec(containers[0].containerSpec) : "";
-			prefill.container = containers.length > 1 ? String(containers.length) : containers[0]?.containerNo ?? "";
-			prefill.count = containers.length === 1 ? containers[0].sealNo : "";
-			const openOverlay = document.querySelector(".new-record-overlay");
-			if (openOverlay) {
-				applyNewRecordPrefill(openOverlay, prefill);
-			} else {
-				openNewRecordPopup(prefill);
-			}
-		} catch (error) {
-			alert(`화물진행 정보 조회 실패: ${error.message}`);
-		}
+		const longPress = blExtractPressStart > 0 && Date.now() - blExtractPressStart >= BL_EXTRACT_LONG_PRESS_MS;
+		blExtractPressStart = 0;
+		extractBlPrefill(button, !longPress);
 		return;
 	}
+
+async function extractBlPrefill(button, containerOnly) {
+	const overlay = button.closest(".row-edit-overlay");
+	const blNo = button.closest(".bl-field").querySelector('[data-key="bl"]').value.trim();
+	const blYy = await askCargoTrackingYear(
+		containerOnly
+			? "Container 번호만 추출 합니다.\n2초간 길게 누르면 전체 내용이 추출 됩니다."
+			: "전체 내역을 추출 합니다."
+	);
+	if (!blYy) {
+		return;
+	}
+	try {
+		const xmlText = await fetchCargoTrackingXml(blNo, blYy);
+		const prefill = buildCargoPrefill(xmlText, blNo);
+		const cargMtNo = new DOMParser()
+			.parseFromString(xmlText, "application/xml")
+			.getElementsByTagName("cargMtNo")[0]?.textContent.trim();
+		const containers = cargMtNo
+			? parseContainerInfo(await fetchContainerInfoXml(cargMtNo))
+			: [];
+		if (!cargMtNo) {
+			console.warn("cargMtNo를 찾지 못해 컨테이너 정보를 조회하지 않았습니다.");
+		}
+		console.log("컨테이너 정보", containers);
+		const containerValue = containers.length > 1
+			? String(containers.length)
+			: containers[0]?.containerNo || prefill.container || "";
+		if (containerOnly) {
+			const containerField = (overlay ?? document).querySelector('[data-key="container"]');
+			if (containerValue && containerField) {
+				containerField.value = containerValue;
+				containerField.dispatchEvent(new Event("input", { bubbles: true }));
+				containerField.dispatchEvent(new Event("change", { bubbles: true }));
+			}
+			showToast(containerValue ? "Container 번호를 입력했습니다." : "Container 정보가 없습니다.", 3000);
+			return;
+		}
+		const finalPrefill = Object.assign(prefill, {
+			containers,
+			spec: containers[0] ? mapContainerSpec(containers[0].containerSpec) : "",
+			container: containerValue,
+			count: containers.length === 1 ? containers[0].sealNo : ""
+		});
+		if (overlay) {
+			overlay.querySelectorAll("[data-key]").forEach((field) => {
+				const key = field.dataset.key;
+				if (key === "bl" || key === "date") {
+					return;
+				}
+				if (field.type === "radio" || field.type === "checkbox") {
+					field.checked = false;
+				} else {
+					field.value = "";
+				}
+			});
+			applyNewRecordPrefill(overlay, finalPrefill);
+		} else {
+			openNewRecordPopup(finalPrefill);
+		}
+	} catch (error) {
+		alert(`화물진행 정보 조회 실패: ${error.message}`);
+	}
+}
 
 	const cell = event.target.closest("#schedule-tbody td");
 	if (!cell) {
@@ -914,7 +960,9 @@ function applyNewRecordPrefill(overlay, prefill) {
 	if (prefill.containers) {
 		overlay.cargoContainers = prefill.containers;
 		const saveButton = overlay.querySelector(".new-record-save");
-		saveButton.textContent = prefill.containers.length > 1 ? `${prefill.containers.length}저장` : "저장";
+		if (saveButton) {
+			saveButton.textContent = prefill.containers.length > 1 ? `${prefill.containers.length}저장` : "저장";
+		}
 	}
 }
 
