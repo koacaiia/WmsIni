@@ -2422,6 +2422,26 @@ function getTodayDateString() {
 	return formatDateString(new Date());
 }
 
+// Within each contiguous run of the same date + container, rows with Spec 0 are moved after the others.
+function moveZeroSpecRowsToEnd(items) {
+	const containerKeyOf = ({ record, date }) => {
+		const container = String(record.container ?? "").trim();
+		return container ? `${date}|${container}` : null;
+	};
+	const isZeroSpec = ({ record }) => String(record.spec ?? "").trim() === "0";
+	const result = [];
+	let start = 0;
+	for (let i = 1; i <= items.length; i++) {
+		const key = i < items.length ? containerKeyOf(items[i]) : null;
+		if (i === items.length || key === null || key !== containerKeyOf(items[start])) {
+			const run = items.slice(start, i);
+			result.push(...run.filter((item) => !isZeroSpec(item)), ...run.filter(isZeroSpec));
+			start = i;
+		}
+	}
+	return result;
+}
+
 function renderScheduleRows(records, scrollToToday) {
 	const tbody = app.querySelector("#schedule-tbody");
 	if (!tbody) {
@@ -2431,10 +2451,10 @@ function renderScheduleRows(records, scrollToToday) {
 	app.querySelectorAll(".schedule-table thead th[data-key]").forEach((th) => {
 		th.classList.toggle("filter-active", state.scheduleColumnFilters.has(th.dataset.key));
 	});
-	const sortedRecords = records
+	const sortedRecords = moveZeroSpecRowsToEnd(records
 		.filter(matchesScheduleColumnFilters)
 		.map((record) => ({ record, date: getScheduleRecordDate(record), undecided: record.date === UNDECIDED_DATE }))
-		.sort((a, b) => Number(a.undecided) - Number(b.undecided) || (a.date || "\uffff").localeCompare(b.date || "\uffff"));
+		.sort((a, b) => Number(a.undecided) - Number(b.undecided) || (a.date || "\uffff").localeCompare(b.date || "\uffff")));
 	const containerFields = ["container"];
 	const blFieldsFor = ({ record }) =>
 		record.consignee === "코만" ? ["container", "consignee", "bl", "description"] : ["consignee", "bl", "description"];
