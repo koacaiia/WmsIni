@@ -14,18 +14,28 @@ const ALLOWED_ORIGINS = new Set([
 	"https://koacaiia.github.io"
 ]);
 
+const UNIPASS_MAX_ATTEMPTS = 3;
+const UNIPASS_REQUEST_TIMEOUT_MS = 30000;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const fetchUnipass = async (url) => {
 	let lastError;
-	for (let attempt = 1; attempt <= 3; attempt += 1) {
+	for (let attempt = 1; attempt <= UNIPASS_MAX_ATTEMPTS; attempt += 1) {
 		try {
-			return await fetch(url);
+			return await fetch(url, { signal: AbortSignal.timeout(UNIPASS_REQUEST_TIMEOUT_MS) });
 		} catch (error) {
 			lastError = error;
-			console.warn(`UNIPASS request attempt ${attempt} failed`, error.cause?.code ?? error.message);
+			console.warn(`UNIPASS request attempt ${attempt} failed`, error.cause?.code ?? error.name ?? error.message);
+			if (attempt < UNIPASS_MAX_ATTEMPTS) {
+				await sleep(attempt * 2000);
+			}
 		}
 	}
 	throw lastError;
 };
+
+const describeUpstreamError = (error) => error.cause?.code ?? error.name ?? "UNKNOWN";
 
 const applyCors = (req, res) => {
 	const origin = req.get("origin");
@@ -65,9 +75,25 @@ exports.containerInfo = onRequest({ region: "asia-northeast3", cors: false }, as
 		res.status(upstream.status).type("application/xml").send(await upstream.text());
 	} catch (error) {
 		console.error("containerInfo proxy failed", error);
-		res.status(502).send("UNIPASS request failed");
+		res.status(502).send(`UNIPASS request failed: ${describeUpstreamError(error)}`);
 	}
 });
+
+const fetchContainerXmlBestEffort = async (cargMtNo) => {
+	try {
+		const snapshot = await admin.database().ref("reference/apiKeys/contNo").get();
+		const apiKey = String(snapshot.val() ?? "").trim();
+		if (!apiKey) {
+			return "";
+		}
+		const url = `${UNIPASS_CONTAINER_URL}?crkyCn=${encodeURIComponent(apiKey)}&cargMtNo=${encodeURIComponent(cargMtNo)}`;
+		const upstream = await fetch(url, { signal: AbortSignal.timeout(10000) });
+		return upstream.ok ? await upstream.text() : "";
+	} catch (error) {
+		console.error("container lookup inside cargoTracking failed", describeUpstreamError(error));
+		return "";
+	}
+};
 
 exports.cargoTracking = onRequest({ region: "asia-northeast3", cors: false }, async (req, res) => {
 	applyCors(req, res);
@@ -107,9 +133,18 @@ exports.cargoTracking = onRequest({ region: "asia-northeast3", cors: false }, as
 		if (result.status !== 200 || hasNoResult(result.xml)) {
 			result = await queryUnipass("hblNo");
 		}
+		if (result.status === 200 && !hasNoResult(result.xml)) {
+			const cargMtNo = result.xml.match(/<cargMtNo>([^<]+)<\/cargMtNo>/)?.[1]?.trim();
+			const containerXml = cargMtNo ? await fetchContainerXmlBestEffort(cargMtNo) : "";
+			const lastCloseTag = result.xml.lastIndexOf("</");
+			if (containerXml && lastCloseTag !== -1) {
+				const block = `<containerInfoXml><![CDATA[${containerXml}]]></containerInfoXml>`;
+				result.xml = result.xml.slice(0, lastCloseTag) + block + result.xml.slice(lastCloseTag);
+			}
+		}
 		res.status(result.status).type("application/xml").send(result.xml);
 	} catch (error) {
 		console.error("cargoTracking proxy failed", error);
-		res.status(502).send("UNIPASS request failed");
+		res.status(502).send(`UNIPASS request failed: ${describeUpstreamError(error)}`);
 	}
 });

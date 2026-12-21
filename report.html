@@ -70,34 +70,30 @@
 
   <!-- Header information -->
   <table class="info">
-    <tr>
-      <td class="label">B/L NO :</td>
-      <td class="value">2ME260269</td>
-      <td class="label">BONDED WAREHOUSE ARRIVAL DATE :</td>
-      <td class="value">2026-11-26</td>
-    </tr>
-    <tr>
-      <td class="label">INVOICE NO :</td>
-      <td class="value"></td>
-      <td class="label">INSPECTION DATE :</td>
-      <td class="value"></td>
-    </tr>
-    <tr>
-      <td class="label">VESSEL NAME :</td>
-      <td class="value"></td>
-      <td class="label">INSPECTOR :</td>
-      <td class="value"></td>
-    </tr>
-    <tr>
-      <td class="label"></td>
-      <td class="value"></td>
-      <td class="label">CHECKED BY :</td>
-      <td class="value"></td>
-    </tr>
+    <thead>
+      <tr>
+        <th>BL</th>
+        <th>반입일</th>
+        <th>전산수량</th>
+        <th>과부족 수량</th>
+        <th>파손수량</th>
+        <th>실입고 수량</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td></td>
+        <td></td>
+        <td class="num">10</td>
+        <td class="num">0</td>
+        <td class="num">0</td>
+        <td class="num">10</td>
+      </tr>
+    </tbody>
   </table>
 
   <!-- Inspection detail (REPORT(취합)) -->
-  <h2>Inspection Detail</h2>
+  <h2>Detail_Description</h2>
   <table>
     <thead>
       <tr>
@@ -119,58 +115,12 @@
         <th>PL</th>
       </tr>
     </thead>
-    <tbody>
-      <tr>
-        <td>1</td>
-        <td class="left">유리타 3차(냉장)</td>
-        <td class="left" colspan="2">엔초비 올리브오일 800g</td>
-        <td class="num">10</td>
-        <td>pl</td>
-        <td class="num">600</td>
-        <td class="num">60</td>
-        <td class="num">10</td>
-        <td>26.8.14</td>
-        <td colspan="2">28.8.13</td>
-        <td></td>
-        <td>샘플1박스</td>
-      </tr>
-      <tr class="total">
-        <td colspan="3">TOTAL</td>
-        <td class="num">10</td>
-        <td></td>
-        <td class="num">600</td>
-        <td></td>
-        <td class="num">10</td>
-        <td></td>
-        <td colspan="2"></td>
-        <td></td>
-        <td></td>
-      </tr>
-    </tbody>
+    <tbody id="description-body"></tbody>
   </table>
 
   <!-- Summary (REPORT) -->
-  <h2>Summary</h2>
-  <table>
-    <thead>
-      <tr>
-        <th>B/L</th>
-        <th>Inv q'ty</th>
-        <th>Overage q'ty</th>
-        <th>Actual q'ty</th>
-        <th>Damage q'ty</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td>2ME260269</td>
-        <td class="num">10</td>
-        <td class="num">0</td>
-        <td class="num">10</td>
-        <td class="num">0</td>
-      </tr>
-    </tbody>
-  </table>
+  <h2>Detail_Container</h2>
+ 
 
   <table>
     <thead>
@@ -185,21 +135,38 @@
         <th>Damage</th>
       </tr>
     </thead>
-    <tbody>
-      <tr>
-        <td>ONEU8010207</td>
-        <td></td>
-        <td>2026-11-26</td>
-        <td class="num">10</td>
-        <td class="num">10</td>
-        <td class="num">0</td>
-        <td class="num">0</td>
-        <td class="num">0</td>
-      </tr>
-    </tbody>
+    <tbody id="container-body"></tbody>
   </table>
 
   <p class="footer">***  ***</p>
 
+  <script>
+    (function () {
+      const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      let records = [];
+      try {
+        records = JSON.parse(decodeURIComponent(location.hash.slice(1)) || "[]");
+      } catch (error) {
+        records = [];
+      }
+
+      document.getElementById("description-body").innerHTML = records
+        .map((record, index) => `<tr><td>${index + 1}</td><td>${esc(record.count)}</td><td class="left" colspan="2">${esc(record.description)}</td>${"<td></td>".repeat(9)}</tr>`)
+        .join("") + `<tr class="total"><td colspan="3">TOTAL</td>${"<td></td>".repeat(9)}</tr>`;
+
+      const containerFirstDate = new Map();
+      records.forEach((record) => {
+        const container = String(record.container ?? "").trim();
+        if (container && !containerFirstDate.has(container)) {
+          containerFirstDate.set(container, record.date ?? "");
+        }
+      });
+      document.getElementById("container-body").innerHTML = [...containerFirstDate]
+        .map(([container, date]) => `<tr><td>${esc(container)}</td><td></td><td>${esc(date)}</td>${"<td></td>".repeat(5)}</tr>`)
+        .join("");
+    })();
+  </script>
+
 </body>
+
 </html>

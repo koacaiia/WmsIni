@@ -498,13 +498,13 @@ function buildBlFieldHtml(label, value) {
 					<span class="row-edit-label">${escapeHtml(label)}</span>
 					<div class="bl-input-controls">
 						<input type="text" class="row-edit-input" data-key="bl" value="${escapeHtml(value)}">
-						<button type="button" class="bl-extract-button">추출</button>
+						<button type="button" class="bl-lookup-button bl-container-button">컨테이너</button>
+						<button type="button" class="bl-lookup-button bl-full-button">전체내역</button>
 					</div>
 				</div>`;
 }
 
 const CARGO_TRACKING_PROXY_URL = "https://asia-northeast3-fine-bondedwarehouse.cloudfunctions.net/cargoTracking";
-const CONTAINER_INFO_PROXY_URL = "https://asia-northeast3-fine-bondedwarehouse.cloudfunctions.net/containerInfo";
 
 const CARGO_TRACKING_LABELS = {
 	mblNo: "B/L번호(마스터)",
@@ -615,12 +615,24 @@ function buildCargoPrefill(xmlText, blNo) {
 	};
 }
 
+const CARGO_INFO_TIMEOUT_MS = 1000;
+
 async function fetchCargoTrackingXml(blNo, blYy = "") {
 	if (!blNo) {
 		throw new Error("BL 번호를 입력해 주세요.");
 	}
 	const yearParam = blYy ? `&blYy=${encodeURIComponent(blYy)}` : "";
-	const response = await fetch(`${CARGO_TRACKING_PROXY_URL}?blNo=${encodeURIComponent(blNo)}${yearParam}`);
+	let response;
+	try {
+		response = await fetch(`${CARGO_TRACKING_PROXY_URL}?blNo=${encodeURIComponent(blNo)}${yearParam}`, {
+			signal: AbortSignal.timeout(CARGO_INFO_TIMEOUT_MS)
+		});
+	} catch (error) {
+		if (error.name === "TimeoutError") {
+			throw new Error(`화물정보 조회 시간이 ${CARGO_INFO_TIMEOUT_MS / 1000}초를 초과했습니다.`);
+		}
+		throw error;
+	}
 	if (!response.ok) {
 		throw new Error(`API 응답 오류 (${response.status})`);
 	}
@@ -681,14 +693,6 @@ function askCargoTrackingYear(message = "") {
 	});
 }
 
-async function fetchContainerInfoXml(cargMtNo) {
-	const response = await fetch(`${CONTAINER_INFO_PROXY_URL}?cargMtNo=${encodeURIComponent(cargMtNo)}`);
-	if (!response.ok) {
-		throw new Error(`컨테이너 API 응답 오류 (${response.status})`);
-	}
-	return response.text();
-}
-
 function mapContainerSpec(containerSpec) {
 	if (containerSpec.includes("22GP")) {
 		return "20FT";
@@ -711,21 +715,15 @@ function parseContainerInfo(xmlText) {
 	});
 }
 
-const BL_EXTRACT_LONG_PRESS_MS = 2000;
-let blExtractPressStart = 0;
-
-document.addEventListener("pointerdown", (event) => {
-	if (event.target.closest(".bl-extract-button")) {
-		blExtractPressStart = Date.now();
-	}
-});
-
 document.addEventListener("click", (event) => {
-	const button = event.target.closest(".bl-extract-button");
-	if (button) {
-		const longPress = blExtractPressStart > 0 && Date.now() - blExtractPressStart >= BL_EXTRACT_LONG_PRESS_MS;
-		blExtractPressStart = 0;
-		extractBlPrefill(button, !longPress);
+	const containerButton = event.target.closest(".bl-container-button");
+	if (containerButton) {
+		extractBlPrefill(containerButton, true);
+		return;
+	}
+	const fullButton = event.target.closest(".bl-full-button");
+	if (fullButton) {
+		extractBlPrefill(fullButton, false);
 		return;
 	}
 
@@ -734,8 +732,8 @@ async function extractBlPrefill(button, containerOnly) {
 	const blNo = button.closest(".bl-field").querySelector('[data-key="bl"]').value.trim();
 	const blYy = await askCargoTrackingYear(
 		containerOnly
-			? "Container 번호만 추출 합니다.\n2초간 길게 누르면 전체 내용이 추출 됩니다."
-			: "전체 내역을 추출 합니다."
+			? "Container 번호를 조회합니다."
+			: "전체 내역을 조회합니다."
 	);
 	if (!blYy) {
 		return;
@@ -743,12 +741,10 @@ async function extractBlPrefill(button, containerOnly) {
 	try {
 		const xmlText = await fetchCargoTrackingXml(blNo, blYy);
 		const prefill = buildCargoPrefill(xmlText, blNo);
-		const cargMtNo = new DOMParser()
-			.parseFromString(xmlText, "application/xml")
-			.getElementsByTagName("cargMtNo")[0]?.textContent.trim();
-		const containers = cargMtNo
-			? parseContainerInfo(await fetchContainerInfoXml(cargMtNo))
-			: [];
+		const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+		const cargMtNo = doc.getElementsByTagName("cargMtNo")[0]?.textContent.trim();
+		const containerXml = doc.getElementsByTagName("containerInfoXml")[0]?.textContent ?? "";
+		const containers = containerXml ? parseContainerInfo(containerXml) : [];
 		if (!cargMtNo) {
 			console.warn("cargMtNo를 찾지 못해 컨테이너 정보를 조회하지 않았습니다.");
 		}
@@ -2021,12 +2017,14 @@ function renderTable() {
 				`<button class="sheet-tab view-tab ${view.id === state.activeView ? "active" : ""}" type="button" data-view="${view.id}">${view.label}</button>`
 		)
 		.join("");
+	const activeReportTab = state.reportTabs.find((tab) => state.activeView === `report:${tab.id}`);
+	const reportHash = encodeURIComponent(JSON.stringify(activeReportTab?.records ?? []));
 	const contentHtml = state.activeView === "stock"
 		? ""
 		: state.activeView === "purchase-order"
 			? `<div class="app-purchase-wrap" style="display:flex;gap:12px;align-items:stretch;flex:1 1 auto;min-height:0;"><section class="app-purchase-order" style="flex:3 1 0;min-width:0;"><iframe class="purchase-order-frame" src="./purchase-order.html" title="구매발주서" style="width:100%;height:100%;border:none;background:#fff;"></iframe></section><section class="app-purchase-summary" style="flex:2 1 0;min-width:0;"></section></div>`
 		: state.activeView.startsWith("report:")
-			? `<section class="app-report" style="flex:1 1 auto;min-height:0;"><iframe class="report-frame" src="./report.html" title="report" style="width:100%;height:100%;border:none;background:#fff;"></iframe></section>`
+			? `<section class="app-report" style="flex:1 1 auto;min-height:0;"><iframe class="report-frame" src="./report.html#${reportHash}" title="report" style="width:100%;height:100%;border:none;background:#fff;"></iframe></section>`
 		: state.activeView === "summary"
 			? `<section class="app-summary"></section>`
 			: state.activeView === "excel-upload"
@@ -2899,7 +2897,7 @@ async function completeListAction() {
 		state.scheduleListMode = null;
 		state.scheduleSelection = new Map();
 		updateListModeControls();
-		createReportTab(records.map(({ date, consignee, bl, description }) => ({ date, consignee, bl, description })));
+		createReportTab(records.map(({ date, consignee, bl, description, container, count }) => ({ date, consignee, bl, description, container, count })));
 		return;
 	}
 
@@ -3310,8 +3308,7 @@ function buildSummaryFilterHtml(range) {
 		.join("");
 	const controlsHtml = mode === "range"
 		? `<input type="date" class="summary-date" data-summary-field="startDate" value="${startDate}" aria-label="검색 시작일">
-			~ <input type="date" class="summary-date" data-summary-field="endDate" value="${endDate}" aria-label="검색 종료일">
-			<button type="button" data-summary-search>조회</button>`
+			~ <input type="date" class="summary-date" data-summary-field="endDate" value="${endDate}" aria-label="검색 종료일">`
 		: `<button type="button" data-summary-nav="-1" aria-label="이전">◀</button>
 			<input type="date" class="summary-date" data-summary-field="date" value="${date}" aria-label="기준일">
 			<button type="button" data-summary-nav="1" aria-label="다음">▶</button>`;
@@ -3351,16 +3348,6 @@ function handleSummaryClick(event) {
 		loadSummaryView();
 		return;
 	}
-	if (event.target.closest("[data-summary-search]")) {
-		const { startDate, endDate } = state.summary;
-		if (!startDate || !endDate) {
-			window.alert("검색 기간을 입력해 주세요.");
-		} else if (startDate > endDate) {
-			window.alert("시작일이 종료일보다 늦을 수 없습니다.");
-		} else {
-			loadSummaryView();
-		}
-	}
 }
 
 function handleSummaryChange(event) {
@@ -3371,6 +3358,14 @@ function handleSummaryChange(event) {
 	state.summary[field] = event.target.value;
 	if (field === "date") {
 		loadSummaryView();
+		return;
+	}
+	if (state.summary.startDate && state.summary.endDate) {
+		if (state.summary.startDate > state.summary.endDate) {
+			window.alert("시작일이 종료일보다 늦을 수 없습니다.");
+		} else {
+			loadSummaryView();
+		}
 	}
 }
 
@@ -3416,7 +3411,9 @@ async function loadSummaryView() {
 
 function createReportTab(records) {
 	const id = `report-${Date.now()}`;
-	state.reportTabs = [...state.reportTabs, { id, label: `report (${records.length}건)`, records }];
+	const firstBl = String(records[0]?.bl ?? "").trim() || "BL";
+	const label = records.length > 1 ? `${firstBl} 외 ${records.length - 1}건` : firstBl;
+	state.reportTabs = [...state.reportTabs, { id, label, records }];
 	saveReportTabs();
 	state.activeView = `report:${id}`;
 	renderTable();
