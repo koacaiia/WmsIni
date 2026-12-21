@@ -150,7 +150,8 @@
         records = [];
       }
 
-      document.getElementById("description-body").innerHTML = records
+      const uniqueDescriptions = [...new Map(records.map((record) => [String(record.description ?? "").trim(), record])).values()];
+      document.getElementById("description-body").innerHTML = uniqueDescriptions
         .map((record, index) => `<tr><td>${index + 1}</td><td>${esc(record.count)}</td><td class="left" colspan="2">${esc(record.description)}</td>${"<td></td>".repeat(9)}</tr>`)
         .join("") + `<tr class="total"><td colspan="3">TOTAL</td>${"<td></td>".repeat(9)}</tr>`;
 
