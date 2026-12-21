@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>INSPECTION SHEET - 2ME260269</title>
+  <style>
+    body {
+      font-family: "Malgun Gothic", Arial, sans-serif;
+      font-size: 13px;
+      color: #000;
+      margin: 24px;
+      background: #fff;
+    }
+    h1 {
+      text-align: center;
+      font-size: 22px;
+      letter-spacing: 2px;
+      margin: 0 0 16px;
+    }
+    h2 {
+      font-size: 15px;
+      margin: 28px 0 8px;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin-bottom: 8px;
+    }
+    th, td {
+      border: 1px solid #000;
+      padding: 4px 6px;
+      text-align: center;
+      vertical-align: middle;
+    }
+    th {
+      background: #f2f2f2;
+      font-weight: bold;
+    }
+    td.left, th.left { text-align: left; }
+    td.num { text-align: right; }
+    .info td.label {
+      background: #f2f2f2;
+      font-weight: bold;
+      text-align: left;
+      width: 18%;
+    }
+    .info td.value {
+      text-align: left;
+      width: 32%;
+    }
+    .total td {
+      font-weight: bold;
+      background: #fafafa;
+    }
+    .footer {
+      margin-top: 12px;
+      font-size: 12px;
+      color: #555;
+    }
+    @media print {
+      body { margin: 8mm; }
+      h2 { page-break-after: avoid; }
+    }
+  </style>
+</head>
+<body>
+
+  <h1>INSPECTION SHEET</h1>
+
+  <!-- Header information -->
+  <table class="info">
+    <tr>
+      <td class="label">B/L NO :</td>
+      <td class="value">2ME260269</td>
+      <td class="label">BONDED WAREHOUSE ARRIVAL DATE :</td>
+      <td class="value">2026-11-26</td>
+    </tr>
+    <tr>
+      <td class="label">INVOICE NO :</td>
+      <td class="value"></td>
+      <td class="label">INSPECTION DATE :</td>
+      <td class="value"></td>
+    </tr>
+    <tr>
+      <td class="label">VESSEL NAME :</td>
+      <td class="value"></td>
+      <td class="label">INSPECTOR :</td>
+      <td class="value"></td>
+    </tr>
+    <tr>
+      <td class="label"></td>
+      <td class="value"></td>
+      <td class="label">CHECKED BY :</td>
+      <td class="value"></td>
+    </tr>
+  </table>
+
+  <!-- Inspection detail (REPORT(취합)) -->
+  <h2>Inspection Detail</h2>
+  <table>
+    <thead>
+      <tr>
+        <th rowspan="2">NO</th>
+        <th rowspan="2">#</th>
+        <th rowspan="2" colspan="2">DESCRIPTION</th>
+        <th colspan="2">INVOICE</th>
+        <th colspan="3">ACTUAL</th>
+        <th rowspan="2">MFD</th>
+        <th rowspan="2" colspan="2">EXP</th>
+        <th rowspan="2">label</th>
+        <th rowspan="2">remark</th>
+      </tr>
+      <tr>
+        <th>UNIT</th>
+        <th>pl or bulk</th>
+        <th>UNIT</th>
+        <th>LOADED / PL</th>
+        <th>PL</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>1</td>
+        <td class="left">유리타 3차(냉장)</td>
+        <td class="left" colspan="2">엔초비 올리브오일 800g</td>
+        <td class="num">10</td>
+        <td>pl</td>
+        <td class="num">600</td>
+        <td class="num">60</td>
+        <td class="num">10</td>
+        <td>26.8.14</td>
+        <td colspan="2">28.8.13</td>
+        <td></td>
+        <td>샘플1박스</td>
+      </tr>
+      <tr class="total">
+        <td colspan="3">TOTAL</td>
+        <td class="num">10</td>
+        <td></td>
+        <td class="num">600</td>
+        <td></td>
+        <td class="num">10</td>
+        <td></td>
+        <td colspan="2"></td>
+        <td></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- Summary (REPORT) -->
+  <h2>Summary</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>B/L</th>
+        <th>Inv q'ty</th>
+        <th>Overage q'ty</th>
+        <th>Actual q'ty</th>
+        <th>Damage q'ty</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>2ME260269</td>
+        <td class="num">10</td>
+        <td class="num">0</td>
+        <td class="num">10</td>
+        <td class="num">0</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Container No.</th>
+        <th>Seal NO / 항차</th>
+        <th>입고일</th>
+        <th>Inv q'ty</th>
+        <th>Actual q'ty</th>
+        <th>Shortage</th>
+        <th>Overage</th>
+        <th>Damage</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>ONEU8010207</td>
+        <td></td>
+        <td>2026-11-26</td>
+        <td class="num">10</td>
+        <td class="num">10</td>
+        <td class="num">0</td>
+        <td class="num">0</td>
+        <td class="num">0</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p class="footer">***  ***</p>
+
+</body>
+</html>

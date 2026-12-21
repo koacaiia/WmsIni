@@ -935,6 +935,20 @@ tbody tr {
 }
 
 
+.report-tab-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.report-tab-close {
+  margin-left: -4px;
+  border: none;
+  background: transparent;
+  color: #666;
+  cursor: pointer;
+  font-size: 14px;
+}
+
 .app-summary {
   flex: 1 1 auto;
   min-height: 0;

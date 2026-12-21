@@ -91,7 +91,7 @@ const state = {
 const INCARGO_ROOT_PATH = "DeptName/WareHouseDept2/InCargo";
 const UNDECIDED_DATE = "미정";
 const RECYCLEBIN_PATH = "DeptName/WareHouseDept2/recyclebin";
-const LIST_MODE_LABELS = { edit: "목록수정", delete: "목록삭제" };
+const LIST_MODE_LABELS = { report: "report", edit: "목록수정", delete: "목록삭제" };
 const SUMMARY_TAB_LABEL = "입고목록 요약";
 const SUMMARY_MODE_LABELS = { week: "주간", month: "월간", year: "연간", range: "기간검색" };
 const SUMMARY_WEEKDAY_LABELS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -101,6 +101,23 @@ const VIEW_TABS = [
 	{ id: "stock", label: "재고" },
 	{ id: "purchase-order", label: "구매 발주서" }
 ];
+
+const REPORT_TABS_STORAGE_KEY = "wms.reportTabs";
+
+function loadReportTabs() {
+	try {
+		const tabs = JSON.parse(localStorage.getItem(REPORT_TABS_STORAGE_KEY) || "[]");
+		return Array.isArray(tabs) ? tabs.filter((tab) => tab && typeof tab.id === "string" && typeof tab.label === "string") : [];
+	} catch {
+		return [];
+	}
+}
+
+function saveReportTabs() {
+	localStorage.setItem(REPORT_TABS_STORAGE_KEY, JSON.stringify(state.reportTabs));
+}
+
+state.reportTabs = loadReportTabs();
 
 function sanitizeFirebaseFieldKey(fieldName) {
 	const normalized = String(fieldName ?? "").trim().replace(/[.$#[\]/]/g, "_");
@@ -932,7 +949,22 @@ function collectFormValues(overlay) {
 }
 
 const OPTIONAL_NEW_RECORD_KEYS = new Set(["layout", "remark"]);
+// Empty values for these keys are saved as the string "undefined" instead of blocking the save.
+const UNDEFINED_FALLBACK_KEYS = ["container", "count"];
 const QUANTITY_KEYS = new Set(["Pqty", "incargo"]);
+
+function applyUndefinedFallback(record) {
+	const next = { ...record };
+	if (record.date !== UNDECIDED_DATE) {
+		return next;
+	}
+	UNDEFINED_FALLBACK_KEYS.forEach((key) => {
+		if (!String(next[key] ?? "").trim()) {
+			next[key] = "undefined";
+		}
+	});
+	return next;
+}
 
 function applyNewRecordPrefill(overlay, prefill) {
 	const specCode = SPEC_GROUPS[0].find((option) => option.label === prefill.spec)?.code;
@@ -1770,7 +1802,7 @@ function openNewRecordPopup(prefill = {}) {
 		const cargoContainers = overlay.cargoContainers ?? [];
 		const itemRecords = items.length ? [] : collectItemTableRecords(overlay);
 		const useCargoContainers = !items.length && !itemRecords.length && cargoContainers.length > 1;
-		const records = items.length
+		const rawRecords = items.length
 			? items.map((item) => item.record)
 			: itemRecords.length
 				? itemRecords
@@ -1781,6 +1813,7 @@ function openNewRecordPopup(prefill = {}) {
 					count: container.sealNo
 				}))
 				: [collectForm()];
+		const records = rawRecords.map(applyUndefinedFallback);
 		const emptyLabels = new Set();
 		records.forEach((record) => {
 			fieldHeaders
@@ -1992,6 +2025,8 @@ function renderTable() {
 		? ""
 		: state.activeView === "purchase-order"
 			? `<div class="app-purchase-wrap" style="display:flex;gap:12px;align-items:stretch;flex:1 1 auto;min-height:0;"><section class="app-purchase-order" style="flex:3 1 0;min-width:0;"><iframe class="purchase-order-frame" src="./purchase-order.html" title="구매발주서" style="width:100%;height:100%;border:none;background:#fff;"></iframe></section><section class="app-purchase-summary" style="flex:2 1 0;min-width:0;"></section></div>`
+		: state.activeView.startsWith("report:")
+			? `<section class="app-report" style="flex:1 1 auto;min-height:0;"><iframe class="report-frame" src="./report.html" title="report" style="width:100%;height:100%;border:none;background:#fff;"></iframe></section>`
 		: state.activeView === "summary"
 			? `<section class="app-summary"></section>`
 			: state.activeView === "excel-upload"
@@ -2000,6 +2035,9 @@ function renderTable() {
 	const summaryTabHtml = state.summaryTabOpen
 		? `<button class="sheet-tab view-tab ${state.activeView === "summary" ? "active" : ""}" type="button" data-view="summary">${SUMMARY_TAB_LABEL}</button>`
 		: "";
+	const reportTabHtml = state.reportTabs
+		.map((tab) => `<span class="report-tab-wrap"><button class="sheet-tab view-tab ${state.activeView === `report:${tab.id}` ? "active" : ""}" type="button" data-view="report:${escapeHtml(tab.id)}">${escapeHtml(tab.label)}</button><button class="report-tab-close" type="button" data-report-id="${escapeHtml(tab.id)}" aria-label="탭 닫기">×</button></span>`)
+		.join("");
 	const uploadTabHtml = state.excelUpload
 		? `<button class="sheet-tab view-tab ${state.activeView === "excel-upload" ? "active" : ""}" type="button" data-view="excel-upload" title="${escapeHtml(state.excelUpload.fileName)}">${escapeHtml(state.excelUpload.fileName)}</button>`
 		: "";
@@ -2007,10 +2045,10 @@ function renderTable() {
 		? `<button class="sheet-tab excel-export-tab" type="button" title="현재 스케줄 표를 Excel 파일로 내보내기">Excel File 생성</button>`
 		: "";
 	const yearPickerHtml = state.activeView === "schedule"
-		? `<label class="year-picker">년도 <select class="year-select" aria-label="년도 선택">${buildYearOptionsHtml()}</select></label><button type="button" class="new-record-btn">신규자료+</button><button type="button" class="bulk-register-btn">일괄등록</button><button type="button" class="list-mode-btn" data-mode="edit">목록수정</button><button type="button" class="list-mode-btn" data-mode="delete">목록삭제</button><button type="button" class="summary-open-btn">입고요약</button>`
+		? `<label class="year-picker">년도 <select class="year-select" aria-label="년도 선택">${buildYearOptionsHtml()}</select></label><button type="button" class="new-record-btn">신규자료+</button><button type="button" class="bulk-register-btn">일괄등록</button><button type="button" class="list-mode-btn" data-mode="edit">목록수정</button><button type="button" class="list-mode-btn" data-mode="delete">목록삭제</button><button type="button" class="summary-open-btn">입고요약</button><button type="button" class="list-mode-btn" data-mode="report">report</button>`
 		: "";
 	app.innerHTML = `
-		<div class="view-tabs">${viewTabsHtml}${summaryTabHtml}${uploadTabHtml}${excelTabHtml}<span class="last-upload-time">최종 업로드: 확인 중</span>${yearPickerHtml}</div>
+		<div class="view-tabs">${viewTabsHtml}${summaryTabHtml}${reportTabHtml}${uploadTabHtml}${excelTabHtml}<span class="last-upload-time">최종 업로드: 확인 중</span>${yearPickerHtml}</div>
 		${contentHtml}
 	`;
 	loadLastUploadTime(app.querySelector(".last-upload-time"));
@@ -2045,6 +2083,9 @@ function renderTable() {
 	}
 
 	app.querySelector(".summary-open-btn")?.addEventListener("click", openSummaryTab);
+	app.querySelectorAll(".report-tab-close").forEach((button) => {
+		button.addEventListener("click", () => closeReportTab(button.dataset.reportId));
+	});
 	if (state.activeView === "summary") {
 		loadSummaryView();
 	}
@@ -2854,6 +2895,14 @@ async function completeListAction() {
 		return;
 	}
 
+	if (mode === "report") {
+		state.scheduleListMode = null;
+		state.scheduleSelection = new Map();
+		updateListModeControls();
+		createReportTab(records.map(({ date, consignee, bl, description }) => ({ date, consignee, bl, description })));
+		return;
+	}
+
 	const actionLabel = mode === "delete" ? "삭제" : "수정";
 	const listText = records.map((record, index) => `${index + 1}. ${getScheduleConfirmLabel(record)}`).join("\n");
 	if (!window.confirm(`선택한 ${records.length}건을 ${actionLabel}하시겠습니까?\n\n반입일_화주_Container_BL\n${listText}`)) {
@@ -3363,6 +3412,23 @@ async function loadSummaryView() {
 			renderSummarySection(`<p class="message">${escapeHtml(error.message || "요약 데이터 로딩 중 오류가 발생했습니다.")}</p>`);
 		}
 	}
+}
+
+function createReportTab(records) {
+	const id = `report-${Date.now()}`;
+	state.reportTabs = [...state.reportTabs, { id, label: `report (${records.length}건)`, records }];
+	saveReportTabs();
+	state.activeView = `report:${id}`;
+	renderTable();
+}
+
+function closeReportTab(id) {
+	state.reportTabs = state.reportTabs.filter((tab) => tab.id !== id);
+	saveReportTabs();
+	if (state.activeView === `report:${id}`) {
+		state.activeView = "schedule";
+	}
+	renderTable();
 }
 
 function renderMessage(message) {
