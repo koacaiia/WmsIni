@@ -615,7 +615,7 @@ function buildCargoPrefill(xmlText, blNo) {
 	};
 }
 
-const CARGO_INFO_TIMEOUT_MS = 1000;
+const CARGO_INFO_TIMEOUT_MS = 20000;
 
 async function fetchCargoTrackingXml(blNo, blYy = "") {
 	if (!blNo) {

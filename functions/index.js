@@ -14,8 +14,10 @@ const ALLOWED_ORIGINS = new Set([
 	"https://koacaiia.github.io"
 ]);
 
+// Worst case is about 3 x 5s + short gaps, so the client waits up to 20s.
 const UNIPASS_MAX_ATTEMPTS = 3;
-const UNIPASS_REQUEST_TIMEOUT_MS = 30000;
+const UNIPASS_REQUEST_TIMEOUT_MS = 5000;
+const UNIPASS_RETRY_DELAY_MS = 300;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -28,7 +30,7 @@ const fetchUnipass = async (url) => {
 			lastError = error;
 			console.warn(`UNIPASS request attempt ${attempt} failed`, error.cause?.code ?? error.name ?? error.message);
 			if (attempt < UNIPASS_MAX_ATTEMPTS) {
-				await sleep(attempt * 2000);
+				await sleep(UNIPASS_RETRY_DELAY_MS);
 			}
 		}
 	}
