@@ -2897,7 +2897,7 @@ async function completeListAction() {
 		state.scheduleListMode = null;
 		state.scheduleSelection = new Map();
 		updateListModeControls();
-		createReportTab(records.map(({ date, consignee, bl, description, container, count }) => ({ date, consignee, bl, description, container, count })));
+		createReportTab(records.map(({ date, consignee, bl, description, container, count, spec, incargo }) => ({ date, consignee, bl, description, container, count, spec, incargo })));
 		return;
 	}
 

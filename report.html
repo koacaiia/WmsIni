@@ -39,6 +39,14 @@
     }
     td.left, th.left { text-align: left; }
     td.num { text-align: right; }
+    .num-input {
+      width: 90px;
+      border: none;
+      outline: none;
+      background: transparent;
+      font: inherit;
+      text-align: right;
+    }
     .info td.label {
       background: #f2f2f2;
       font-weight: bold;
@@ -82,12 +90,12 @@
     </thead>
     <tbody>
       <tr>
-        <td></td>
-        <td></td>
-        <td class="num">10</td>
-        <td class="num">0</td>
-        <td class="num">0</td>
-        <td class="num">10</td>
+        <td id="report-bl"></td>
+        <td id="report-date"></td>
+        <td id="report-inv" class="num"></td>
+        <td class="num"><input type="text" class="num-input" inputmode="numeric" data-field="overage"></td>
+        <td class="num"><input type="text" class="num-input" inputmode="numeric" data-field="damage"></td>
+        <td class="num"><input type="text" class="num-input" inputmode="numeric" data-field="actual"></td>
       </tr>
     </tbody>
   </table>
@@ -151,21 +159,41 @@
       }
 
       const uniqueDescriptions = [...new Map(records.map((record) => [String(record.description ?? "").trim(), record])).values()];
-      document.getElementById("description-body").innerHTML = uniqueDescriptions
-        .map((record, index) => `<tr><td>${index + 1}</td><td>${esc(record.count)}</td><td class="left" colspan="2">${esc(record.description)}</td>${"<td></td>".repeat(9)}</tr>`)
-        .join("") + `<tr class="total"><td colspan="3">TOTAL</td>${"<td></td>".repeat(9)}</tr>`;
+      const pickPlOrBulk = (spec) => {
+        const text = String(spec ?? "");
+        if (/p/i.test(text)) return "Pallet";
+        if (/b/i.test(text)) return "Bulk";
+        return "";
+      };
+      const blText = records.map((record) => String(record.bl ?? "").trim()).find(Boolean) ?? "";
+      const dateText = records.map((record) => String(record.date ?? "").trim()).find(Boolean) ?? "";
+      const digitsOf = (value) => String(value ?? "").replace(/\D/g, "");
+      const invTotal = uniqueDescriptions.reduce((sum, record) => sum + Number(digitsOf(record.incargo) || 0), 0);
+      document.getElementById("report-bl").textContent = blText;
+      document.getElementById("report-date").textContent = dateText;
+      document.getElementById("report-inv").textContent = invTotal;
 
-      const containerFirstDate = new Map();
+      document.getElementById("description-body").innerHTML = uniqueDescriptions
+        .map((record, index) => `<tr><td>${index + 1}</td><td>${esc(record.count)}</td><td class="left" colspan="2">${esc(record.description)}</td><td>${esc(digitsOf(record.incargo))}</td><td>${esc(pickPlOrBulk(record.spec))}</td>${"<td></td>".repeat(7)}</tr>`)
+        .join("") + `<tr class="total"><td colspan="3">TOTAL</td><td>${invTotal}</td>${"<td></td>".repeat(8)}</tr>`;
+
+      const containerFirst = new Map();
       records.forEach((record) => {
         const container = String(record.container ?? "").trim();
-        if (container && !containerFirstDate.has(container)) {
-          containerFirstDate.set(container, record.date ?? "");
+        if (container && !containerFirst.has(container)) {
+          containerFirst.set(container, record);
         }
       });
-      document.getElementById("container-body").innerHTML = [...containerFirstDate]
-        .map(([container, date]) => `<tr><td>${esc(container)}</td><td></td><td>${esc(date)}</td>${"<td></td>".repeat(5)}</tr>`)
+      document.getElementById("container-body").innerHTML = [...containerFirst]
+        .map(([container, record]) => `<tr><td>${esc(container)}</td><td>${esc(record.count)}</td><td>${esc(record.date)}</td>${"<td></td>".repeat(5)}</tr>`)
         .join("");
     })();
+
+    document.addEventListener("input", (event) => {
+      if (event.target.classList.contains("num-input")) {
+        event.target.value = event.target.value.replace(/\D/g, "");
+      }
+    });
   </script>
 
 </body>
