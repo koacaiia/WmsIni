@@ -75,7 +75,7 @@
 			</tr>
 			<tr style="height:42.75pt">
 				<td>발 주 일</td>
-				<td colspan="3"><input type="text"></td>
+				<td colspan="3"><input type="date" id="order-date"></td>
 				<td colspan="2">업 체</td>
 				<td colspan="5"><input type="text"></td>
 			</tr>
@@ -200,6 +200,12 @@
 		</table>
 	</div>
 	<script>
+		(function () {
+			var today = new Date();
+			var pad = function (n) { return String(n).padStart(2, '0'); };
+			document.getElementById('order-date').value = today.getFullYear() + '-' + pad(today.getMonth() + 1) + '-' + pad(today.getDate());
+		})();
+
 		(function () {
 			var rows = Array.prototype.filter.call(
 				document.querySelectorAll('table.items tr'),

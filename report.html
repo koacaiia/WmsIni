@@ -21,6 +21,8 @@
     h2 {
       font-size: 15px;
       margin: 28px 0 8px;
+      padding: 4px 8px;
+      background: linear-gradient(to right, #d9d9d9, #f5f5f5);
     }
     table {
       border-collapse: collapse;
@@ -39,6 +41,40 @@
     }
     td.left, th.left { text-align: left; }
     td.num { text-align: right; }
+    /* double rule under each TOTAL row (group boundary) */
+    .detail-description tbody tr.total > td,
+    .detail-description tbody td.qty {
+      border-bottom: 3px double #000;
+    }
+    .detail-description tbody td.qty.qty-match {
+      font-weight: bold;
+      color: #000;
+    }
+    .detail-description tbody td.qty.qty-mismatch .qty-origin {
+      color: red;
+    }
+    .qty-origin {
+      display: block;
+      width: 100%;
+      border: none;
+      outline: none;
+      background: transparent;
+      font: inherit;
+      text-align: center;
+    }
+    .qty-origin[hidden] {
+      display: none;
+    }
+    .detail-description tbody tr {
+      height: 5vh;
+    }
+
+    .detail-description thead tr:first-child > th:nth-child(4),
+    .detail-description thead tr:nth-child(2) > th:nth-child(2),
+    .detail-description tbody tr:not(.total) > td:nth-child(5),
+    .detail-description tbody tr.total > td:nth-child(3) {
+      border-right: 3px double #000;
+    }
     .num-input {
       width: 90px;
       border: none;
@@ -46,6 +82,67 @@
       background: transparent;
       font: inherit;
       text-align: right;
+    }
+    .unit-select {
+      width: auto;
+      margin-left: 4px;
+    }
+    .pair-cell {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 90%;
+      margin: 0 auto;
+    }
+    .info td.num {
+      text-align: center;
+    }
+    .info td.num .num-input {
+      text-align: center;
+    }
+    .info td.num .pair-cell {
+      margin: 0 auto;
+    }
+    .info td.num .pair-cell.unit-set {
+      width: fit-content;
+    }
+    .info td.num .pair-cell.unit-set .num-input {
+      flex: 0 0 auto;
+      width: 4em;
+    }
+    .info td.num .pair-cell.unit-set .unit-select {
+      flex: 0 0 auto;
+      width: 3em;
+    }
+    .info td.num .pair-cell .num-input {
+      flex: 3;
+      width: auto;
+      min-width: 0;
+      text-align: center;
+    }
+    .info td.num .pair-cell .unit-select {
+      flex: 2;
+      width: auto;
+      min-width: 0;
+      margin-left: 2px;
+      padding: 0;
+    }
+    .add-row,
+    .remove-row {
+      cursor: pointer;
+      user-select: none;
+    }
+    .add-row:hover,
+    .remove-row:hover {
+      background: #e4e4e4;
+    }
+    .type-select {
+      width: 100%;
+      border: none;
+      outline: none;
+      background: transparent;
+      font: inherit;
+      text-align: center;
     }
     .info td.label {
       background: #f2f2f2;
@@ -57,6 +154,39 @@
       text-align: left;
       width: 32%;
     }
+    .detail-description {
+      table-layout: fixed;
+    }
+    .detail-description thead th {
+      white-space: nowrap;
+      overflow: hidden;
+      padding: 4px 1px;
+    }
+    .detail-description td input {
+      width: 100%;
+      border: none;
+      outline: none;
+      background: transparent;
+      font: inherit;
+      text-align: center;
+      box-sizing: border-box;
+    }
+    .detail-container td input {
+      width: 100%;
+      border: none;
+      outline: none;
+      background: transparent;
+      font: inherit;
+      text-align: center;
+      box-sizing: border-box;
+    }
+    .copy-header {
+      cursor: pointer;
+      user-select: none;
+    }
+    .copy-header:hover {
+      background: #e4e4e4;
+    }
     .total td {
       font-weight: bold;
       background: #fafafa;
@@ -66,9 +196,20 @@
       font-size: 12px;
       color: #555;
     }
+    .print-footer-logo { display: none; }
     @media print {
+      @page { size: landscape; margin: 8mm 8mm 16mm; }
       body { margin: 8mm; }
       h2 { page-break-after: avoid; }
+      .detail-description tbody tr {
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+      .detail-description tbody tr:not(.total) {
+        page-break-after: avoid;
+        break-after: avoid;
+      }
+      .print-footer-logo { display: block; height: 10mm; margin: 4mm 0 0 auto; }
     }
   </style>
 </head>
@@ -77,6 +218,7 @@
   <h1>INSPECTION SHEET</h1>
 
   <!-- Header information -->
+   <h2>Detail_BL</h2>
   <table class="info">
     <thead>
       <tr>
@@ -86,41 +228,45 @@
         <th>과부족 수량</th>
         <th>파손수량</th>
         <th>실입고 수량</th>
+        <th>입고형태</th>
       </tr>
     </thead>
-    <tbody>
-      <tr>
-        <td id="report-bl"></td>
-        <td id="report-date"></td>
-        <td id="report-inv" class="num"></td>
-        <td class="num"><input type="text" class="num-input" inputmode="numeric" data-field="overage"></td>
-        <td class="num"><input type="text" class="num-input" inputmode="numeric" data-field="damage"></td>
-        <td class="num"><input type="text" class="num-input" inputmode="numeric" data-field="actual"></td>
-      </tr>
-    </tbody>
+    <tbody id="info-body"></tbody>
   </table>
 
   <!-- Inspection detail (REPORT(취합)) -->
   <h2>Detail_Description</h2>
-  <table>
+  <table class="detail-description">
+    <colgroup>
+      <col style="width:3.33%"><!-- NO(+) 1 -->
+      <col style="width:10%"><!-- # 3 -->
+      <col style="width:8.33%"><col style="width:8.33%"><!-- DESCRIPTION 5 -->
+      <col style="width:3.33%"><col style="width:3.33%"><!-- 정상품 2 -->
+      <col style="width:3.33%"><col style="width:3.33%"><!-- 파손품 2 -->
+      <col style="width:3.33%"><col style="width:3.33%"><!-- 총수량 2 -->
+      <col style="width:6.67%"><!-- MFD 2 -->
+      <col style="width:6.67%"><!-- EXP 1 -->
+      <col style="width:3.33%"><!-- label 1 -->
+    </colgroup>
     <thead>
       <tr>
-        <th rowspan="2">NO</th>
+        <th rowspan="2" class="add-row" id="add-description-row" title="행 추가">NO(+)</th>
         <th rowspan="2">#</th>
         <th rowspan="2" colspan="2">DESCRIPTION</th>
-        <th colspan="2">INVOICE</th>
-        <th colspan="3">ACTUAL</th>
+        <th colspan="2">정상품</th>
+        <th colspan="2">파손품</th>
+        <th colspan="2">총수량</th>
         <th rowspan="2">MFD</th>
-        <th rowspan="2" colspan="2">EXP</th>
+        <th rowspan="2">EXP</th>
         <th rowspan="2">label</th>
-        <th rowspan="2">remark</th>
       </tr>
       <tr>
-        <th>UNIT</th>
-        <th>pl or bulk</th>
-        <th>UNIT</th>
-        <th>LOADED / PL</th>
-        <th>PL</th>
+        <th>Ea</th>
+        <th>Pl</th>
+        <th>Ea</th>
+        <th>Pl</th>
+        <th>Ea</th>
+        <th>Pl</th>
       </tr>
     </thead>
     <tbody id="description-body"></tbody>
@@ -129,14 +275,13 @@
   <!-- Summary (REPORT) -->
   <h2>Detail_Container</h2>
  
-
-  <table>
+  <table class="detail-container">
     <thead>
       <tr>
         <th>Container No.</th>
         <th>Seal NO / 항차</th>
         <th>입고일</th>
-        <th>Inv q'ty</th>
+        <th class="copy-header" id="copy-last-column" title="마지막 열 값을 전체 행에 복사">Inv q'ty</th>
         <th>Actual q'ty</th>
         <th>Shortage</th>
         <th>Overage</th>
@@ -146,7 +291,7 @@
     <tbody id="container-body"></tbody>
   </table>
 
-  <p class="footer">***  ***</p>
+  <img class="print-footer-logo" src="./fineLogo.png" alt="">
 
   <script>
     (function () {
@@ -167,16 +312,180 @@
       };
       const blText = records.map((record) => String(record.bl ?? "").trim()).find(Boolean) ?? "";
       const dateText = records.map((record) => String(record.date ?? "").trim()).find(Boolean) ?? "";
+      const reportFileName = [dateText, blText, uniqueDescriptions[0]?.description]
+        .map((value) => String(value ?? "").trim())
+        .filter(Boolean)
+        .join("_")
+        .replace(/[\\/:*?"<>|]/g, "_");
+      if (reportFileName) {
+        document.title = reportFileName;
+      }
       const digitsOf = (value) => String(value ?? "").replace(/\D/g, "");
-      const invTotal = uniqueDescriptions.reduce((sum, record) => sum + Number(digitsOf(record.incargo) || 0), 0);
-      document.getElementById("report-bl").textContent = blText;
-      document.getElementById("report-date").textContent = dateText;
-      document.getElementById("report-inv").textContent = invTotal;
+      const numCell = '<td><input type="text" class="num-input" inputmode="numeric"></td>';
+      const textCell = '<td><input type="text"></td>';
+      const blGroups = [...records.reduce((map, record) => {
+        const bl = String(record.bl ?? "").trim();
+        return map.set(bl, [...(map.get(bl) ?? []), record]);
+      }, new Map())];
+      if (blGroups.length === 0) {
+        blGroups.push(["", []]);
+      }
+      document.getElementById("info-body").innerHTML = blGroups
+        .map(([bl, groupRecords]) => {
+          const groupDescriptions = [...new Map(groupRecords.map((record) => [String(record.description ?? "").trim(), record])).values()];
+          const groupInv = groupDescriptions.reduce((sum, record) => sum + Number(digitsOf(record.incargo) || 0), 0);
+          const groupDate = groupRecords.map((record) => String(record.date ?? "").trim()).find(Boolean) ?? "";
+          const groupType = groupRecords.map((record) => pickPlOrBulk(record.spec)).find(Boolean) ?? "";
+          const groupSystemQty = groupRecords.map((record) => String(record.systemQty ?? "").trim()).find(Boolean);
+          const systemQty = groupSystemQty ?? groupInv;
+          return `<tr><td>${esc(bl)}</td><td>${esc(groupDate)}</td><td class="num"><input type="text" class="num-input" inputmode="numeric" data-field="inventory" value="${esc(systemQty)}"></td><td class="num"><div class="pair-cell"><input type="text" class="num-input" inputmode="numeric" data-field="overage"><select class="type-select unit-select" data-field="overageUnit"><option value=""></option><option value="Ea">Ea</option><option value="Pl">Pl</option></select></div></td><td class="num"><div class="pair-cell"><input type="text" class="num-input" inputmode="numeric" data-field="damage"><select class="type-select unit-select" data-field="damageUnit"><option value=""></option><option value="Ea">Ea</option><option value="Pl">Pl</option></select></div></td><td class="num"><input type="text" class="num-input" inputmode="numeric" data-field="actual"></td><td><select class="type-select" data-field="receiptType"><option value="">선택</option><option value="Pallet"${groupType === "Pallet" ? " selected" : ""}>Pallet</option><option value="Bulk"${groupType === "Bulk" ? " selected" : ""}>Bulk</option></select></td></tr>`;
+        })
+        .join("");
 
+      const blClassOf = (bl) => esc(String(bl ?? "").trim().replace(/\s+/g, "-"));
+      const mergedTextCell = '<td colspan="3"><input type="text"></td>';
+      const labelCell = '<td><select class="type-select" data-field="label"><option value="Y" selected>Y</option><option value="N">N</option></select></td>';
+      const totalRowHtml = (bl) => `<tr class="total ${blClassOf(bl)}"><td colspan="4" class="remove-row" title="이 행 삭제">TOTAL(-)</td>${numCell.repeat(4)}${mergedTextCell}</tr>`;
       document.getElementById("description-body").innerHTML = uniqueDescriptions
-        .map((record, index) => `<tr><td>${index + 1}</td><td>${esc(record.count)}</td><td class="left" colspan="2">${esc(record.description)}</td><td>${esc(digitsOf(record.incargo))}</td><td>${esc(pickPlOrBulk(record.spec))}</td>${"<td></td>".repeat(7)}</tr>`)
-        .join("") + `<tr class="total"><td colspan="3">TOTAL</td><td>${invTotal}</td>${"<td></td>".repeat(8)}</tr>`;
+        .map((record, index) => `<tr class="${blClassOf(record.bl)}"><td>${index + 1}</td><td>${esc(record.count)}</td><td class="left" colspan="2">${esc(record.description)}</td>${numCell.repeat(4)}<td rowspan="2" class="qty">${esc(digitsOf(record.incargo))}</td><td rowspan="2" class="qty">${esc(record.Pqty)}</td>${textCell.repeat(2)}${labelCell}</tr>${totalRowHtml(record.bl)}`)
+        .join("");
 
+      document.getElementById("add-description-row").addEventListener("click", () => {
+        const tbody = document.getElementById("description-body");
+        const rowNo = tbody.querySelectorAll("tr:not(.total)").length + 1;
+        const row = document.createElement("tr");
+        row.className = blClassOf(records[0]?.bl);
+        row.innerHTML = `<td>${rowNo}</td><td contenteditable="true"></td><td class="left" colspan="2" contenteditable="true"></td>${numCell.repeat(4)}<td rowspan="2" class="qty"></td><td rowspan="2" class="qty"></td>${textCell.repeat(2)}${labelCell}`;
+        tbody.append(row);
+        tbody.insertAdjacentHTML("beforeend", totalRowHtml(records[0]?.bl));
+        recalcTotals();
+      });
+
+      const descriptionBody = document.getElementById("description-body");
+      const mergeGroupTotals = () => {
+        let group = [];
+        descriptionBody.querySelectorAll("tr").forEach((row) => {
+          if (!row.classList.contains("total")) {
+            group.push(row);
+            return;
+          }
+          const dataRows = group;
+          group = [];
+          if (dataRows.length === 0) return;
+          const withTotal = dataRows.find((r) => r.cells.length === 12);
+          const originalOf = (cell) => cell.dataset.original ?? cell.textContent;
+          const incargo = withTotal ? originalOf(withTotal.cells[7]) : "";
+          const pqty = withTotal ? originalOf(withTotal.cells[8]) : "";
+          dataRows.forEach((r) => {
+            if (r.cells.length === 12) {
+              const [incargoCell, pqtyCell] = [r.cells[7], r.cells[8]];
+              incargoCell.remove();
+              pqtyCell.remove();
+            }
+          });
+          const head = dataRows[0];
+          const span = dataRows.length + 1;
+          const makeCell = (text) => {
+            const td = document.createElement("td");
+            td.className = "qty";
+            td.rowSpan = span;
+            td.dataset.original = text;
+            td.textContent = text;
+            return td;
+          };
+          head.insertBefore(makeCell(incargo), head.cells[7] ?? null);
+          head.insertBefore(makeCell(pqty), head.cells[8] ?? null);
+        });
+      };
+      const renumberDescriptionRows = () => {
+        descriptionBody.querySelectorAll("tr:not(.total)").forEach((row, index) => {
+          row.firstElementChild.textContent = index + 1;
+        });
+        mergeGroupTotals();
+        recalcTotals();
+      };
+      const recalcTotals = () => {
+        const valueOf = (cell) => Number(digitsOf(cell.querySelector("input")?.value ?? cell.textContent) || 0);
+        let group = [];
+        descriptionBody.querySelectorAll("tr").forEach((row) => {
+          if (!row.classList.contains("total")) {
+            group.push(row);
+            return;
+          }
+          for (let i = 1; i <= 4; i++) {
+            row.cells[i].querySelector("input").value = group.reduce((sum, r) => sum + valueOf(r.cells[i + 2]), 0);
+          }
+          const head = group[0];
+          if (head) {
+            const sums = [
+              group.reduce((sum, r) => sum + valueOf(r.cells[3]) + valueOf(r.cells[5]), 0),
+              group.reduce((sum, r) => sum + valueOf(r.cells[4]) + valueOf(r.cells[6]), 0),
+            ];
+            head.querySelectorAll("td.qty").forEach((td, k) => {
+              let origin = td.querySelector(".qty-origin");
+              if (!origin) {
+                const initial = td.dataset.original ?? td.textContent.trim();
+                td.innerHTML = `<span class="qty-sum"></span><input type="text" class="qty-origin" inputmode="numeric" value="${esc(initial)}">`;
+                origin = td.querySelector(".qty-origin");
+              }
+              td.dataset.original = origin.value;
+              const match = Number(digitsOf(origin.value) || 0) === sums[k];
+              td.classList.toggle("qty-match", match);
+              td.classList.toggle("qty-mismatch", !match);
+              td.querySelector(".qty-sum").textContent = sums[k];
+              origin.hidden = match && origin.value.trim() !== "";
+            });
+          }
+          group = [];
+        });
+      };
+      descriptionBody.addEventListener("input", recalcTotals);
+      recalcTotals();
+      descriptionBody.addEventListener("click", (event) => {
+        const totalRow = event.target.closest("tr.total");
+        if (totalRow) {
+          if (!event.target.closest(".remove-row")) return;
+          const above = totalRow.previousElementSibling;
+          if (above && !above.classList.contains("total")) {
+            above.remove();
+          } else {
+            totalRow.remove();
+          }
+          renumberDescriptionRows();
+          return;
+        }
+        const noCell = event.target.closest("tr > td:first-child");
+        if (!noCell) return;
+        const source = noCell.parentElement;
+        const copy = source.cloneNode(true);
+        const sourceInputs = source.querySelectorAll("input, select");
+        copy.querySelectorAll("input, select").forEach((input, index) => {
+          input.value = sourceInputs[index].value;
+        });
+        [...copy.cells].slice(3, 7).forEach((cell) => {
+          cell.querySelectorAll("input").forEach((input) => (input.value = ""));
+        });
+        source.after(copy);
+        renumberDescriptionRows();
+      });
+
+      const fitDescriptionHeaders = () => {
+        document.querySelectorAll(".detail-description thead th").forEach((th) => {
+          th.style.fontSize = "";
+          let size = parseFloat(getComputedStyle(th).fontSize);
+          while (size > 4 && th.scrollWidth > th.clientWidth) {
+            size -= 0.5;
+            th.style.fontSize = `${size}px`;
+          }
+        });
+      };
+      fitDescriptionHeaders();
+      window.addEventListener("resize", fitDescriptionHeaders);
+
+      const toDateInputValue = (text) => {
+        const match = String(text ?? "").trim().match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+        return match ? `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}` : "";
+      };
       const containerFirst = new Map();
       records.forEach((record) => {
         const container = String(record.container ?? "").trim();
@@ -184,9 +493,24 @@
           containerFirst.set(container, record);
         }
       });
-      document.getElementById("container-body").innerHTML = [...containerFirst]
-        .map(([container, record]) => `<tr><td>${esc(container)}</td><td>${esc(record.count)}</td><td>${esc(record.date)}</td>${"<td></td>".repeat(5)}</tr>`)
+      const containerBody = document.getElementById("container-body");
+      containerBody.addEventListener("change", (event) => {
+        if (event.target.tagName !== "SELECT") return;
+        event.target.closest(".pair-cell")?.classList.toggle("unit-set", event.target.value !== "");
+      });
+      containerBody.innerHTML = [...containerFirst]
+        .map(([container, record]) => `<tr><td>${esc(container)}</td><td>${esc(record.count)}</td><td><input type="date" value="${toDateInputValue(record.date)}"></td>${numCell.repeat(5)}</tr>`)
         .join("");
+
+      document.getElementById("copy-last-column").addEventListener("click", () => {
+        const rows = [...containerBody.querySelectorAll("tr")];
+        const firstLastCell = rows[0]?.lastElementChild?.querySelector("input");
+        if (!firstLastCell) return;
+        rows.slice(1).forEach((row) => {
+          const input = row.lastElementChild?.querySelector("input");
+          if (input) input.value = firstLastCell.value;
+        });
+      });
     })();
 
     document.addEventListener("input", (event) => {

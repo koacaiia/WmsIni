@@ -639,6 +639,23 @@ async function fetchCargoTrackingXml(blNo, blYy = "") {
 	return response.text();
 }
 
+async function fetchPckGcntByBl(blNos) {
+	const uniqueBls = [...new Set(blNos.map((bl) => String(bl ?? "").trim()).filter(Boolean))];
+	const result = new Map();
+	await Promise.all(uniqueBls.map(async (blNo) => {
+		try {
+			const xml = new DOMParser().parseFromString(await fetchCargoTrackingXml(blNo), "application/xml");
+			const pckGcnt = xml.getElementsByTagName("pckGcnt")[0]?.textContent.trim();
+			if (pckGcnt) {
+				result.set(blNo, pckGcnt);
+			}
+		} catch (error) {
+			console.warn(`화물조회 실패 (${blNo})`, error);
+		}
+	}));
+	return result;
+}
+
 async function openCargoTrackingWindow(blNo, blYy = "") {
 	const win = window.open("", "_blank");
 	if (!win) {
@@ -2024,7 +2041,7 @@ function renderTable() {
 		: state.activeView === "purchase-order"
 			? `<div class="app-purchase-wrap" style="display:flex;gap:12px;align-items:stretch;flex:1 1 auto;min-height:0;"><section class="app-purchase-order" style="flex:3 1 0;min-width:0;"><iframe class="purchase-order-frame" src="./purchase-order.html" title="구매발주서" style="width:100%;height:100%;border:none;background:#fff;"></iframe></section><section class="app-purchase-summary" style="flex:2 1 0;min-width:0;"></section></div>`
 		: state.activeView.startsWith("report:")
-			? `<section class="app-report" style="flex:1 1 auto;min-height:0;"><iframe class="report-frame" src="./report.html#${reportHash}" title="report" style="width:100%;height:100%;border:none;background:#fff;"></iframe></section>`
+			? `<section class="app-report" style="flex:1 1 auto;min-height:0;display:flex;flex-direction:column;"><div class="report-toolbar" style="display:flex;justify-content:flex-end;padding:4px 0;"><button type="button" class="report-save-btn">파일저장</button></div><iframe class="report-frame" src="./report.html#${reportHash}" title="report" style="flex:1 1 auto;width:100%;min-height:0;border:none;background:#fff;"></iframe></section>`
 		: state.activeView === "summary"
 			? `<section class="app-summary"></section>`
 			: state.activeView === "excel-upload"
@@ -2081,6 +2098,7 @@ function renderTable() {
 	}
 
 	app.querySelector(".summary-open-btn")?.addEventListener("click", openSummaryTab);
+	app.querySelector(".report-save-btn")?.addEventListener("click", saveReportAsPdf);
 	app.querySelectorAll(".report-tab-close").forEach((button) => {
 		button.addEventListener("click", () => closeReportTab(button.dataset.reportId));
 	});
@@ -2461,23 +2479,35 @@ function getTodayDateString() {
 	return formatDateString(new Date());
 }
 
-// Within each contiguous run of the same date + container, rows with Spec 0 are moved after the others.
+// Gathers each date + container group together (at its first row's position), with Spec 0 rows moved after the others.
 function moveZeroSpecRowsToEnd(items) {
 	const containerKeyOf = ({ record, date }) => {
 		const container = String(record.container ?? "").trim();
 		return container ? `${date}|${container}` : null;
 	};
 	const isZeroSpec = ({ record }) => String(record.spec ?? "").trim() === "0";
-	const result = [];
-	let start = 0;
-	for (let i = 1; i <= items.length; i++) {
-		const key = i < items.length ? containerKeyOf(items[i]) : null;
-		if (i === items.length || key === null || key !== containerKeyOf(items[start])) {
-			const run = items.slice(start, i);
-			result.push(...run.filter((item) => !isZeroSpec(item)), ...run.filter(isZeroSpec));
-			start = i;
+	const groups = new Map();
+	items.forEach((item) => {
+		const key = containerKeyOf(item);
+		if (key) {
+			groups.set(key, [...(groups.get(key) ?? []), item]);
 		}
-	}
+	});
+	const placed = new Set();
+	const result = [];
+	items.forEach((item) => {
+		const key = containerKeyOf(item);
+		if (!key) {
+			result.push(item);
+			return;
+		}
+		if (placed.has(key)) {
+			return;
+		}
+		placed.add(key);
+		const group = groups.get(key);
+		result.push(...group.filter((member) => !isZeroSpec(member)), ...group.filter(isZeroSpec));
+	});
 	return result;
 }
 
@@ -2594,6 +2624,10 @@ function renderScheduleRows(records, scrollToToday) {
 					if ((aIsChild && !aExpanded) || (bIsChild && !bExpanded && !aKey)) {
 						attrs.push("hidden");
 					}
+					const groupKey = aKey || bKey;
+					if (groupKey) {
+						attrs.push(`data-group="${escapeHtml(groupKey)}"`);
+					}
 					if (classes.length) {
 						attrs.push(`class="${classes.join(" ")}"`);
 					}
@@ -2656,30 +2690,7 @@ function renderScheduleRows(records, scrollToToday) {
 		if (!toggle) {
 			return;
 		}
-		const groupKey = toggle.dataset.groupKey;
-		const expanded = !state.expandedScheduleGroups.has(groupKey);
-		if (expanded) {
-			state.expandedScheduleGroups.add(groupKey);
-		} else {
-			state.expandedScheduleGroups.delete(groupKey);
-		}
-		toggle.setAttribute("aria-expanded", String(expanded));
-		toggle.textContent = expanded ? "-" : "+";
-		tbody.querySelectorAll("tr[data-a-key], tr[data-b-key]").forEach((row) => {
-			row.hidden = Boolean(
-				(row.dataset.aKey && !state.expandedScheduleGroups.has(row.dataset.aKey)) ||
-				(row.dataset.bKey && !row.dataset.aGroup && !state.expandedScheduleGroups.has(row.dataset.bKey))
-			);
-		});
-		if (groupKey.startsWith("b|") && specIndex >= 0) {
-			const parentRow = toggle.closest("tr");
-			const specCell = parentRow.cells[specIndex];
-			specCell.textContent = expanded ? specCell.dataset.original : `${specCell.dataset.original}*${parentRow.dataset.count}대`;
-		}
-		if (groupKey.startsWith("b|")) {
-			const groupRows = [toggle.closest("tr"), ...[...tbody.querySelectorAll("tr[data-b-key]")].filter((row) => row.dataset.bKey === groupKey)];
-			groupRows.forEach((row) => row.querySelector("td[data-working-empty]")?.classList.toggle("working-alert", expanded));
-		}
+		setScheduleGroupExpanded(tbody, toggle.dataset.groupKey, !state.expandedScheduleGroups.has(toggle.dataset.groupKey));
 	};
 
 	const scrollContainer = app.querySelector(".app-schedule");
@@ -2693,6 +2704,60 @@ function renderScheduleRows(records, scrollToToday) {
 	}
 }
 
+
+function setScheduleGroupExpanded(tbody, groupKey, expanded) {
+	if (expanded) {
+		state.expandedScheduleGroups.add(groupKey);
+	} else {
+		state.expandedScheduleGroups.delete(groupKey);
+	}
+	const toggle = Array.from(tbody.querySelectorAll(".group-toggle")).find((button) => button.dataset.groupKey === groupKey);
+	if (toggle) {
+		toggle.setAttribute("aria-expanded", String(expanded));
+		toggle.textContent = expanded ? "-" : "+";
+	}
+	tbody.querySelectorAll("tr[data-a-key], tr[data-b-key]").forEach((row) => {
+		row.hidden = Boolean(
+			(row.dataset.aKey && !state.expandedScheduleGroups.has(row.dataset.aKey)) ||
+			(row.dataset.bKey && !row.dataset.aGroup && !state.expandedScheduleGroups.has(row.dataset.bKey))
+		);
+	});
+	const parentRow = toggle?.closest("tr");
+	const specIndex = Array.from(tbody.closest("table")?.querySelectorAll("thead th") ?? []).findIndex((th) => th.dataset.key === "spec");
+	if (parentRow && groupKey.startsWith("b|") && specIndex >= 0) {
+		const specCell = parentRow.cells[specIndex];
+		specCell.textContent = expanded ? specCell.dataset.original : `${specCell.dataset.original}*${parentRow.dataset.count}대`;
+	}
+	if (parentRow && groupKey.startsWith("b|")) {
+		const groupRows = [parentRow, ...[...tbody.querySelectorAll("tr[data-b-key]")].filter((row) => row.dataset.bKey === groupKey)];
+		groupRows.forEach((row) => row.querySelector("td[data-working-empty]")?.classList.toggle("working-alert", expanded));
+	}
+}
+
+function handleScheduleGroupSelect(radio, groupKey) {
+	const tbody = radio.closest("tbody");
+	const members = Array.from(tbody.querySelectorAll("tr[data-group]")).filter((row) => row.dataset.group === groupKey);
+	const selecting = !state.scheduleSelection.has(radio.dataset.path);
+	members.forEach((row) => {
+		const path = row.dataset.path;
+		if (selecting) {
+			const record = state.scheduleRowRecords.get(path);
+			if (record) {
+				state.scheduleSelection.set(path, record);
+			}
+		} else {
+			state.scheduleSelection.delete(path);
+		}
+		const input = row.querySelector(".schedule-select");
+		if (input) {
+			input.checked = selecting;
+		}
+	});
+	if (selecting && !state.expandedScheduleGroups.has(groupKey)) {
+		setScheduleGroupExpanded(tbody, groupKey, true);
+	}
+	updateListModeControls();
+}
 
 function getScheduleRecordData(record) {
 	const { _path, ...data } = record;
@@ -2761,6 +2826,12 @@ function setListMode(mode) {
 
 function handleScheduleSelect(radio) {
 	const path = radio.dataset.path;
+	const row = radio.closest("tr");
+	const groupKey = row?.dataset.group;
+	if (groupKey && !row.hasAttribute("data-a-key") && !row.hasAttribute("data-b-key")) {
+		handleScheduleGroupSelect(radio, groupKey);
+		return;
+	}
 	if (state.scheduleSelection.has(path)) {
 		state.scheduleSelection.delete(path);
 		radio.checked = false;
@@ -2897,7 +2968,8 @@ async function completeListAction() {
 		state.scheduleListMode = null;
 		state.scheduleSelection = new Map();
 		updateListModeControls();
-		createReportTab(records.map(({ date, consignee, bl, description, container, count, spec, incargo }) => ({ date, consignee, bl, description, container, count, spec, incargo })));
+		const pckGcntByBl = await fetchPckGcntByBl(records.map((record) => record.bl));
+		createReportTab(records.map(({ date, consignee, bl, description, container, count, spec, incargo, Pqty }) => ({ date, consignee, bl, description, container, count, spec, incargo, Pqty, systemQty: pckGcntByBl.get(String(bl ?? "").trim()) ?? "" })));
 		return;
 	}
 
@@ -3407,6 +3479,16 @@ async function loadSummaryView() {
 			renderSummarySection(`<p class="message">${escapeHtml(error.message || "요약 데이터 로딩 중 오류가 발생했습니다.")}</p>`);
 		}
 	}
+}
+
+function saveReportAsPdf() {
+	const frame = app.querySelector(".report-frame");
+	const fileName = frame?.contentDocument?.title;
+	if (fileName) {
+		navigator.clipboard?.writeText(fileName).catch(() => {});
+	}
+	frame?.contentWindow?.focus();
+	frame?.contentWindow?.print();
 }
 
 function createReportTab(records) {
