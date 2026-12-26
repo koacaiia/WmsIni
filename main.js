@@ -74,6 +74,7 @@ const state = {
 	expandedScheduleGroups: new Set(),
 	scheduleMonths: [],
 	scheduleRecordsByMonth: {},
+	scheduleCacheYear: "",
 	scheduleLoadedStart: -1,
 	scheduleLoadedEnd: -1,
 	scheduleBusy: false,
@@ -1893,7 +1894,7 @@ function openNewRecordPopup(prefill = {}) {
 		if (/^\d{4}-/.test(records[0].date)) {
 			state.scheduleYear = records[0].date.slice(0, 4);
 		}
-		await loadScheduleView();
+		await loadScheduleView({ refresh: true });
 	};
 
 	overlay.addEventListener("input", updatePreview);
@@ -2811,6 +2812,9 @@ function updateListModeControls() {
 	app.querySelectorAll(".list-mode-btn").forEach((button) => {
 		button.classList.toggle("active", button.dataset.mode === mode);
 	});
+	app.querySelectorAll("tr[data-path]").forEach((row) => {
+		row.classList.toggle("schedule-row-selected", state.scheduleSelection.has(row.dataset.path));
+	});
 	const countText = `${LIST_MODE_LABELS[mode] ?? ""} 선택 ${state.scheduleSelection.size}건`;
 	const panel = ensureListActionPanel();
 	panel.hidden = !mode;
@@ -3024,7 +3028,7 @@ async function completeListAction() {
 	state.scheduleListMode = null;
 	state.scheduleSelection = new Map();
 	updateListModeControls();
-	await loadScheduleView();
+	await loadScheduleView({ refresh: true });
 }
 
 function exportScheduleTableToExcel() {
@@ -3062,7 +3066,7 @@ function exportScheduleTableToExcel() {
 	URL.revokeObjectURL(url);
 }
 
-async function loadScheduleView() {
+async function loadScheduleView({ refresh = false } = {}) {
 	const requestId = ++state.scheduleRequestId;
 	const isStale = () => requestId !== state.scheduleRequestId;
 	const showMessage = (message) => {
@@ -3081,30 +3085,34 @@ async function loadScheduleView() {
 			state.scheduleTemplateHtml = await response.text();
 		}
 
-		if (!state.scheduleYears.length) {
-			await loadScheduleYears();
-		}
-		if (!state.scheduleYear || !state.scheduleYears.includes(state.scheduleYear)) {
-			state.scheduleYear = state.scheduleYears[0] || "";
-		}
+		const useCache = !refresh && Boolean(state.scheduleCacheYear) && state.scheduleCacheYear === state.scheduleYear;
+		if (!useCache) {
+			if (!state.scheduleYears.length) {
+				await loadScheduleYears();
+			}
+			if (!state.scheduleYear || !state.scheduleYears.includes(state.scheduleYear)) {
+				state.scheduleYear = state.scheduleYears[0] || "";
+			}
 
-		const months = state.scheduleYear ? await loadScheduleMonths(state.scheduleYear) : [];
-		if (isStale()) {
-			return;
-		}
-		state.scheduleBusy = false;
-		state.scheduleMonths = months;
-		state.scheduleRecordsByMonth = {};
-		const initialMonth = getInitialScheduleMonth(months);
-		const initialIndex = months.indexOf(initialMonth);
-		state.scheduleLoadedStart = initialIndex;
-		state.scheduleLoadedEnd = initialIndex;
-		state.undecidedRecords = await loadUndecidedScheduleRecords();
-		if (initialIndex >= 0) {
-			state.scheduleRecordsByMonth[initialMonth] = await loadScheduleMonthRecords(state.scheduleYear, initialMonth);
-		}
-		if (isStale()) {
-			return;
+			const months = state.scheduleYear ? await loadScheduleMonths(state.scheduleYear) : [];
+			if (isStale()) {
+				return;
+			}
+			state.scheduleBusy = false;
+			state.scheduleMonths = months;
+			state.scheduleRecordsByMonth = {};
+			const initialMonth = getInitialScheduleMonth(months);
+			const initialIndex = months.indexOf(initialMonth);
+			state.scheduleLoadedStart = initialIndex;
+			state.scheduleLoadedEnd = initialIndex;
+			state.undecidedRecords = await loadUndecidedScheduleRecords();
+			if (initialIndex >= 0) {
+				state.scheduleRecordsByMonth[initialMonth] = await loadScheduleMonthRecords(state.scheduleYear, initialMonth);
+			}
+			if (isStale()) {
+				return;
+			}
+			state.scheduleCacheYear = state.scheduleYear;
 		}
 
 		let section = app.querySelector(".app-schedule");
@@ -3131,7 +3139,7 @@ async function loadScheduleView() {
 				extendScheduleMonths(-1);
 			}
 		};
-		renderLoadedScheduleRows(true);
+		renderLoadedScheduleRows(!useCache);
 	} catch (error) {
 		if (!isStale()) {
 			showMessage(error.message || "스케줄 데이터 로딩 중 오류가 발생했습니다.");

@@ -847,6 +847,11 @@ tbody tr {
   color: #ffffff;
 }
 
+.schedule-row-selected td {
+  font-weight: bold;
+  color: #d32f2f;
+}
+
 
 
 .list-action-panel {
