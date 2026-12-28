@@ -844,18 +844,19 @@ function buildScheduleFieldHtml(key, label, value) {
 				</label>`;
 }
 
-function buildQuantityRowHtml(pqty, incargo) {
+function buildQuantityRowHtml(pqty, incargo, extraHtml = "") {
 	const [, eaValue = "", unit = ""] = String(incargo ?? "").match(/^(\d*)([GN]?)$/) ?? [];
 	return `
 				<div class="row-edit-field quantity-field">
 					<label class="quantity-part">
-						<span class="row-edit-label">Pallet</span>
 						<input type="text" inputmode="numeric" class="row-edit-input qty-input" data-key="Pqty" value="${escapeHtml(pqty ?? "")}">
+						<span class="row-edit-label">Pallet</span>
 					</label>
 					<label class="quantity-part">
-						<span class="row-edit-label">Ea</span>
 						<input type="text" inputmode="numeric" class="row-edit-input qty-input" data-key="incargo" value="${escapeHtml(eaValue)}">
+						<span class="row-edit-label">Ea</span>
 					</label>
+					${extraHtml}
 					<div class="incargo-unit-group">
 						<label><input type="radio" name="incargo-unit" value="G"${unit === "G" ? " checked" : ""}> G</label>
 						<label><input type="radio" name="incargo-unit" value="N"${unit === "N" ? " checked" : ""}> N</label>
@@ -864,25 +865,31 @@ function buildQuantityRowHtml(pqty, incargo) {
 }
 
 const DES_GROUP_KEYS = new Set(["description", "Pqty", "incargo"]);
-const DES_GROUP_LABELS = new Set(["팔레트/수량"]);
+const DES_GROUP_LABELS = new Set(["Layout"]);
 const DES_GROUP_PLACEHOLDER = "%%DES_GROUP%%";
 
 function buildFieldsWithQuantityHtml(getValue) {
 	const groupParts = [];
 	const parts = [];
 	let quantityAdded = false;
+	let quantityIndex = -1;
+	let layoutHtml = "";
 	Array.from(app.querySelectorAll(".schedule-table thead th[data-key]")).forEach((th) => {
 		const key = th.dataset.key;
+		const label = th.textContent.trim();
 		if (QUANTITY_KEYS.has(key)) {
 			if (quantityAdded) {
 				return;
 			}
 			quantityAdded = true;
-			groupParts.push(buildQuantityRowHtml(getValue("Pqty"), getValue("incargo")));
-		} else if (DES_GROUP_KEYS.has(key) || DES_GROUP_LABELS.has(th.textContent.trim())) {
-			groupParts.push(buildScheduleFieldHtml(key, th.textContent.trim(), getValue(key)));
+			quantityIndex = groupParts.length;
+			groupParts.push("");
+		} else if (label === "Layout") {
+			layoutHtml += buildScheduleFieldHtml(key, label, getValue(key));
+		} else if (DES_GROUP_KEYS.has(key) || DES_GROUP_LABELS.has(label)) {
+			groupParts.push(buildScheduleFieldHtml(key, label, getValue(key)));
 		} else {
-			parts.push(buildScheduleFieldHtml(key, th.textContent.trim(), getValue(key)));
+			parts.push(buildScheduleFieldHtml(key, label, getValue(key)));
 			return;
 		}
 		if (!parts.includes(DES_GROUP_PLACEHOLDER)) {
@@ -890,8 +897,10 @@ function buildFieldsWithQuantityHtml(getValue) {
 		}
 	});
 	if (!quantityAdded) {
-		groupParts.push(buildQuantityRowHtml(getValue("Pqty"), getValue("incargo")));
+		quantityIndex = groupParts.length;
+		groupParts.push("");
 	}
+	groupParts[quantityIndex] = buildQuantityRowHtml(getValue("Pqty"), getValue("incargo"), layoutHtml);
 	if (!parts.includes(DES_GROUP_PLACEHOLDER)) {
 		parts.push(DES_GROUP_PLACEHOLDER);
 	}
@@ -1110,7 +1119,7 @@ const BULK_REGISTER_COLUMNS = [
 	{ key: "description", label: "품명" },
 	{ key: "Pqty", label: "Pallet" },
 	{ key: "incargo", label: "Ea" },
-	{ key: "layout", label: "팔레트/수량" },
+	{ key: "layout", label: "Layout" },
 	{ key: "remark", label: "비고" }
 ];
 
