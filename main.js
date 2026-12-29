@@ -57,6 +57,12 @@ const defaultVisibleHeaders = new Set([
 ]);
 
 const app = document.getElementById("app");
+const STOCK_DETAIL_KEYS = [
+	"BL", "내국관리번호", "반입수량(EA)", "반입수량(PLT)", "반입일", "보관료발생일", "보관요율(팔렛트당)",
+	"부족수량(SHORTAGE)_EA", "비고", "사용 팔렛트 입고수량", "유통기한", "재고이관일", "적재수량(PLT당)",
+	"총재고수량(EA)", "총재고수량(PLT)", "출고가능수량(EA)", "출고가능수량(PLT)", "파손수량(EA)", "파손수량(PLT)",
+	"파손출고수량(EA)", "팔렛트 보관료", "팔렛트 유형", "품목", "프리타임"
+];
 const state = {
 	database: null,
 	sheetNames: [],
@@ -92,7 +98,7 @@ const state = {
 const INCARGO_ROOT_PATH = "DeptName/WareHouseDept2/InCargo";
 const UNDECIDED_DATE = "미정";
 const RECYCLEBIN_PATH = "DeptName/WareHouseDept2/recyclebin";
-const LIST_MODE_LABELS = { report: "report", edit: "목록수정", delete: "목록삭제" };
+const LIST_MODE_LABELS = { report: "report(재고등록)", edit: "목록수정", delete: "목록삭제" };
 const SUMMARY_TAB_LABEL = "입고목록 요약";
 const SUMMARY_MODE_LABELS = { week: "주간", month: "월간", year: "연간", range: "기간검색" };
 const SUMMARY_WEEKDAY_LABELS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -1288,13 +1294,11 @@ function trimRowsToSequence(rows) {
 	return rows.slice(0, lastIndex + 1);
 }
 
-// A comma without "-" in the cell is treated as a thousands separator (e.g. "1,000"), not a 품명 list.
-function isThousandsSeparatedValue(text) {
-	return /,(?!\s)/.test(text) && !text.includes("-");
-}
-
 // Verification only applies to rows whose 차순 is 50 or less.
 const VERIFY_SEQUENCE_LIMIT = 50;
+
+// 품명 column position (0-based): the 7th column.
+const PRODUCT_COLUMN_INDEX = 6;
 
 function isWithinVerifyLimit(row, sequenceIndex) {
 	if (sequenceIndex < 0) {
@@ -1342,7 +1346,8 @@ function findBulkHeaderIndex(headerRow, kind) {
 	if (kind === "container") {
 		return headerRow.findIndex((value) => String(value).replace(/\s/g, "") === "컨테이너유형");
 	}
-	return headerRow.findIndex((value) => String(value).trim() === "품명");
+	// 품명 header was renamed to 발부품목 in some files, so the 6th column is used by position.
+	return PRODUCT_COLUMN_INDEX;
 }
 
 // Splits comma-separated 품명 into one row per item. Runs only when the 품명 header is clicked.
@@ -1370,10 +1375,7 @@ function splitProductRows(rows) {
 			productText = `${previousTextPrefix} ${productText}`;
 			copy[productIndex] = productText;
 		}
-		if (isThousandsSeparatedValue(productText)) {
-			result.push(copy);
-			return;
-		}
+		// Commas between thousands digits (e.g. "1,000") are kept by the lookarounds below.
 		const productNames = productText
 			.split(/(?<!\d),|,(?!\d{3}(?!\d))/)
 			.map((name) => name.trim())
@@ -1711,6 +1713,44 @@ function renderExcelUploadView() {
 	});
 }
 
+function buildStockDetailSectionHtml(row) {
+	const rowsHtml = STOCK_DETAIL_KEYS.map((key) => {
+		const headerIndex = headers.findIndex((header) => header.replace("/", "_") === key);
+		const value = headerIndex >= 0 ? String(row[headerIndex] ?? "") : "";
+		return `<tr><th>${escapeHtml(key)}</th><td><input type="text" class="stock-detail-input" data-key="${escapeHtml(key)}" value="${escapeHtml(value)}"></td></tr>`;
+	}).join("");
+	return `<h3 class="release-title stock-detail-header"><span>세부등록</span><button type="button" class="stock-detail-submit">Submit</button></h3><table class="stock-detail-table"><thead><tr><th>key</th><th>value</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+}
+
+async function submitStockDetail(section) {
+	const value = {};
+	section.querySelectorAll(".stock-detail-input").forEach((input) => {
+		value[input.dataset.key] = input.value.trim();
+	});
+	const consignee = String(state.activeSheetName ?? "").trim();
+	if (!consignee || /[.#$[\]/]/.test(consignee)) {
+		window.alert("화주명을 확인해 주세요. (. # $ [ ] / 사용 불가)");
+		return;
+	}
+	const key = [value["반입일"], value["BL"], value["품목"]].map((part) => String(part ?? "").trim()).filter(Boolean).join("_");
+	if (!key || /[.#$[\]/\r\n]/.test(key)) {
+		window.alert("반입일, BL, 품목으로 키를 만들 수 없습니다. (. # $ [ ] / 사용 불가)");
+		return;
+	}
+	const path = `${FIREBASE_DB_ROOT_PATH}/${consignee}/${key}`;
+	const snapshot = await get(ref(state.database, path));
+	const warning = snapshot.exists() ? `\n\n※ 이미 존재하여 덮어쓰는 키입니다:\n${key}` : "";
+	if (!window.confirm(`아래 내용을 서버에 저장하시겠습니까?\n\n- ${path}\n  ${JSON.stringify(value)}${warning}`)) {
+		return;
+	}
+	try {
+		await set(ref(state.database, path), value);
+		window.alert("저장되었습니다.");
+	} catch (error) {
+		window.alert(error.message || "저장 중 오류가 발생했습니다.");
+	}
+}
+
 function openNewRecordPopup(prefill = {}) {
 	const fieldHeaders = Array.from(app.querySelectorAll(".schedule-table thead th[data-key]"));
 	if (!fieldHeaders.length || document.querySelector(".new-record-overlay")) {
@@ -1996,7 +2036,7 @@ function renderTable() {
 	const blColumnIndex = headers.indexOf("BL");
 	const blGroupColors = new Map();
 	let nextBlGroupIndex = 0;
-	const headHtml = `<th class="select-header"></th>` + visibleHeaders
+	const headHtml = `<th class="select-header">출고</th><th class="register-header">등록</th>` + visibleHeaders
 		.map(
 			(label) =>
 				`<th class="toggle-header" title="클릭하여 ${state.showAllColumns ? "핵심 컬럼만" : "전체 컬럼"} 보기">${label}</th>`
@@ -2017,7 +2057,7 @@ function renderTable() {
 								return blGroupColors.get(groupKey);
 							})();
 					const rowStyle = ` style="background-color:${rowBackgroundColor};"`;
-					return `<tr data-row-index="${rowIndex}"${rowStyle}><td class="select-cell"><input type="radio" aria-label="행 선택"${state.selectedRowIndices.has(rowIndex) ? " checked" : ""}></td>${visibleColumnIndexes
+					return `<tr data-row-index="${rowIndex}"${rowStyle}><td class="select-cell"><input type="radio" aria-label="출고 선택"${state.selectedRowIndices.has(rowIndex) ? " checked" : ""}></td><td class="register-cell"><input type="radio" class="register-radio" name="register-row" aria-label="등록 선택"${state.registerRowIndex === rowIndex ? " checked" : ""}></td>${visibleColumnIndexes
 						.map((index) => {
 							const value = row[index] ?? "";
 							const isRemark = headers[index] === "비고";
@@ -2030,7 +2070,7 @@ function renderTable() {
 						.join("")}</tr>`;
 				})
 				.join("")
-		: `<tr><td class="empty" colspan="${visibleHeaders.length + 1}">${escapeHtml(state.sheetLoadError || "데이터가 없습니다.")}</td></tr>`;
+		: `<tr><td class="empty" colspan="${visibleHeaders.length + 2}">${escapeHtml(state.sheetLoadError || "데이터가 없습니다.")}</td></tr>`;
 
 	const tabs = state.sheetNames
 		.map(
@@ -2046,12 +2086,13 @@ function renderTable() {
 		.join("");
 	const activeReportTab = state.reportTabs.find((tab) => state.activeView === `report:${tab.id}`);
 	const reportHash = encodeURIComponent(JSON.stringify(activeReportTab?.records ?? []));
+	const ownerName = String(activeReportTab?.records?.[0]?.consignee ?? "").trim();
 	const contentHtml = state.activeView === "stock"
 		? ""
 		: state.activeView === "purchase-order"
 			? `<div class="app-purchase-wrap" style="display:flex;gap:12px;align-items:stretch;flex:1 1 auto;min-height:0;"><section class="app-purchase-order" style="flex:3 1 0;min-width:0;"><iframe class="purchase-order-frame" src="./purchase-order.html" title="구매발주서" style="width:100%;height:100%;border:none;background:#fff;"></iframe></section><section class="app-purchase-summary" style="flex:2 1 0;min-width:0;"></section></div>`
 		: state.activeView.startsWith("report:")
-			? `<section class="app-report" style="flex:1 1 auto;min-height:0;display:flex;flex-direction:column;"><div class="report-toolbar" style="display:flex;justify-content:flex-end;padding:4px 0;"><button type="button" class="report-save-btn">파일저장</button></div><iframe class="report-frame" src="./report.html#${reportHash}" title="report" style="flex:1 1 auto;width:100%;min-height:0;border:none;background:#fff;"></iframe></section>`
+			? `<section class="app-report" style="flex:1 1 auto;min-height:0;display:flex;flex-direction:column;"><div class="report-toolbar" style="display:flex;justify-content:flex-end;padding:4px 0;"><button type="button" class="report-save-btn">파일저장</button><button type="button" class="report-owner-stock-btn">${escapeHtml(ownerName)}-재고등록</button></div><iframe class="report-frame" src="./report.html#${reportHash}" title="report" style="flex:1 1 auto;width:100%;min-height:0;border:none;background:#fff;"></iframe></section>`
 		: state.activeView === "summary"
 			? `<section class="app-summary"></section>`
 			: state.activeView === "excel-upload"
@@ -2070,7 +2111,7 @@ function renderTable() {
 		? `<button class="sheet-tab excel-export-tab" type="button" title="현재 스케줄 표를 Excel 파일로 내보내기">Excel File 생성</button>`
 		: "";
 	const yearPickerHtml = state.activeView === "schedule"
-		? `<label class="year-picker">년도 <select class="year-select" aria-label="년도 선택">${buildYearOptionsHtml()}</select></label><button type="button" class="new-record-btn">신규자료+</button><button type="button" class="bulk-register-btn">일괄등록</button><button type="button" class="list-mode-btn" data-mode="edit">목록수정</button><button type="button" class="list-mode-btn" data-mode="delete">목록삭제</button><button type="button" class="summary-open-btn">입고요약</button><button type="button" class="list-mode-btn" data-mode="report">report</button>`
+		? `<label class="year-picker">년도 <select class="year-select" aria-label="년도 선택">${buildYearOptionsHtml()}</select></label><button type="button" class="new-record-btn">신규자료+</button><button type="button" class="bulk-register-btn">일괄등록</button><button type="button" class="list-mode-btn" data-mode="edit">목록수정</button><button type="button" class="list-mode-btn" data-mode="delete">목록삭제</button><button type="button" class="summary-open-btn">입고요약</button><button type="button" class="list-mode-btn" data-mode="report">report(재고등록)</button></div>`
 		: "";
 	app.innerHTML = `
 		<div class="view-tabs">${viewTabsHtml}${summaryTabHtml}${reportTabHtml}${uploadTabHtml}${excelTabHtml}<span class="last-upload-time">최종 업로드: 확인 중</span>${yearPickerHtml}</div>
@@ -2084,6 +2125,11 @@ function renderTable() {
 		stockFragment.querySelector(".stock-head-row").innerHTML = headHtml;
 		stockFragment.querySelector(".stock-body").innerHTML = bodyHtml;
 		stockFragment.querySelector(".order-section").innerHTML = buildOrderSectionHtml(rows);
+		stockFragment.querySelector(".order-section").addEventListener("click", (event) => {
+			if (event.target.closest(".stock-detail-submit")) {
+				submitStockDetail(event.currentTarget);
+			}
+		});
 		stockFragment.querySelector(".order-section").addEventListener("input", (event) => {
 			const input = event.target.closest(".order-request-input");
 			if (!input) {
@@ -2109,6 +2155,7 @@ function renderTable() {
 
 	app.querySelector(".summary-open-btn")?.addEventListener("click", openSummaryTab);
 	app.querySelector(".report-save-btn")?.addEventListener("click", saveReportAsPdf);
+	app.querySelector(".report-owner-stock-btn")?.addEventListener("click", () => registerStockFromReport(activeReportTab?.records ?? []));
 	app.querySelectorAll(".report-tab-close").forEach((button) => {
 		button.addEventListener("click", () => closeReportTab(button.dataset.reportId));
 	});
@@ -2171,11 +2218,24 @@ function renderTable() {
 	});
 
 	app.querySelector("tbody")?.addEventListener("click", (event) => {
+		const registerRadio = event.target.closest("td.register-cell input[type=\"radio\"]");
+		if (registerRadio) {
+			const rowIndex = Number(registerRadio.closest("tr").dataset.rowIndex);
+			state.registerRowIndex = rowIndex;
+			app.querySelectorAll("tbody td.register-cell input[type=\"radio\"]").forEach((radio) => {
+				radio.checked = Number(radio.closest("tr").dataset.rowIndex) === rowIndex;
+			});
+			state.orderView = "detail";
+			refreshOrderSection();
+			return;
+		}
+
 		const selectCell = event.target.closest("td.select-cell");
 		const radio = selectCell?.querySelector('input[type="radio"]');
 		if (radio) {
 			const rowIndex = Number(selectCell.parentElement.dataset.rowIndex);
 			const selected = !state.selectedRowIndices.has(rowIndex);
+			state.orderView = "release";
 			radio.checked = selected;
 			if (selected) {
 				state.selectedRowIndices.add(rowIndex);
@@ -2214,6 +2274,9 @@ function setSelectedCell(rowIndex = null, colIndex = null) {
 }
 
 function buildOrderSectionHtml(rows) {
+	if (state.orderView === "detail" && rows[state.registerRowIndex]) {
+		return buildStockDetailSectionHtml(rows[state.registerRowIndex]);
+	}
 	const orderColumns = [
 		{ label: "order#", seq: true },
 		{ label: "관리번호", source: "BL" },
@@ -2959,6 +3022,107 @@ async function registerEditedScheduleRecordCopy(values) {
 async function saveEditedScheduleRecord(record, values) {
 	await moveScheduleRecordToRecycleBin(record);
 	await registerEditedScheduleRecordCopy(values);
+}
+
+function getReportTotalMap() {
+	const map = new Map();
+	const doc = app.querySelector(".report-frame")?.contentDocument;
+	if (!doc) {
+		return map;
+	}
+	const readQty = (cell) => {
+		const origin = cell?.querySelector(".qty-origin")?.value ?? cell?.dataset.original ?? cell?.textContent;
+		return String(origin ?? "").replace(/\D/g, "");
+	};
+	doc.querySelectorAll("#description-body tr:not(.total)").forEach((row) => {
+		const qtyCells = row.querySelectorAll("td.qty");
+		if (!qtyCells.length) {
+			return;
+		}
+		const blClass = row.className.trim().split(/\s+/)[0] ?? "";
+		const description = String(row.cells[2]?.textContent ?? "").trim();
+		map.set(`${blClass}|${description}`, { ea: readQty(qtyCells[0]), plt: readQty(qtyCells[1]) });
+	});
+	return map;
+}
+
+async function registerStockFromReport(records) {
+	if (!records.length) {
+		window.alert("선택된 목록이 없습니다.");
+		return;
+	}
+	const consignee = String(records[0].consignee ?? "").trim();
+	if (!consignee || /[.#$[\]/]/.test(consignee)) {
+		window.alert("화주명을 확인해 주세요. (. # $ [ ] / 사용 불가)");
+		return;
+	}
+	const reportTotalMap = getReportTotalMap();
+	const entries = records.map((record) => {
+		const date = record.date ?? "";
+		const bl = String(record.bl ?? "").trim();
+		const description = String(record.description ?? "").trim();
+		const key = [date, bl, description].join("_").replace(/^_+|_+$/g, "").replace(/_+/g, "_");
+		const quantityOrZero = (value) => (String(value ?? "").trim() === "" ? "0" : String(value).trim());
+		const reportTotal = reportTotalMap.get(`${bl.replace(/\s+/g, "-")}|${description}`);
+		const reportEa = quantityOrZero(reportTotal?.ea);
+		const reportPlt = quantityOrZero(reportTotal?.plt);
+		const value = {
+			BL: bl,
+			내국관리번호: "",
+			"반입수량(EA)": reportEa,
+			"반입수량(PLT)": reportPlt,
+			반입일: date,
+			보관료발생일: "",
+			"보관요율(팔렛트당)": "",
+			"부족수량(SHORTAGE)_EA": "0",
+			비고: "",
+			"사용 팔렛트 입고수량": "",
+			유통기한: "",
+			재고이관일: "",
+			"적재수량(PLT당)": "0",
+			"총재고수량(EA)": reportEa,
+			"총재고수량(PLT)": "0",
+			"출고가능수량(EA)": "0",
+			"출고가능수량(PLT)": "0",
+			"파손수량(EA)": "0",
+			"파손수량(PLT)": "0",
+			"파손출고수량(EA)": "0",
+			"팔렛트 보관료": "",
+			"팔렛트 유형": "",
+			품목: description,
+			프리타임: "",
+		};
+		return { key, path: key ? `${FIREBASE_DB_ROOT_PATH}/${consignee}/${key}` : "", value };
+	}).filter((entry) => entry.key);
+	if (!entries.length) {
+		window.alert("저장할 키를 만들 수 없습니다.");
+		return;
+	}
+	const invalid = entries.find((entry) => /[.#$[\]/\r\n]/.test(entry.key));
+	if (invalid) {
+		window.alert(`키에 사용할 수 없는 문자가 있습니다: ${invalid.key}`);
+		return;
+	}
+	const existing = [];
+	for (const entry of entries) {
+		const snapshot = await get(ref(state.database, entry.path));
+		if (snapshot.exists()) {
+			existing.push(entry.key);
+		}
+	}
+	const previews = entries.map((entry) => `- ${entry.path}\n  ${JSON.stringify(entry.value)}`).join("\n");
+	const warning = existing.length ? `\n\n※ 이미 존재하여 덮어쓰는 키 ${existing.length}건:\n${existing.join("\n")}` : "";
+	if (!window.confirm(`아래 ${entries.length}건을 서버에 저장하시겠습니까?\n\n${previews}${warning}`)) {
+		return;
+	}
+	try {
+		for (const entry of entries) {
+			await set(ref(state.database, entry.path), entry.value);
+		}
+		window.alert(`${entries.length}건 저장되었습니다.`);
+	} catch (error) {
+		window.alert(error.message || "저장 중 오류가 발생했습니다.");
+	}
 }
 
 function getScheduleConfirmLabel(record) {
