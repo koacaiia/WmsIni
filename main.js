@@ -339,7 +339,7 @@ const SPEC_GROUPS = [
 		{ label: "LCL", code: "L" },
 	],
 	[
-		{ label: "Pallet", code: "P" },
+		{ label: "Plt", code: "P" },
 		{ label: "Bulk", code: "B" },
 	],
 ];
@@ -584,7 +584,7 @@ function buildCargoTrackingResultHtml(xmlText) {
 }
 
 const CARGO_TRACKING_STYLE = `
-	body { font-family: "Malgun Gothic", sans-serif; margin: 24px; color: #222; font-size: 14px; }
+	body { font-family: "Malgun Gothic", sans-serif; margin: 24px; color: #222; font-size: 22.4px; }
 	h2 { border-bottom: 2px solid #1e4e8c; padding-bottom: 6px; color: #1e4e8c; }
 	h3 { margin: 20px 0 8px; color: #1e4e8c; }
 	table { border-collapse: collapse; width: 100%; }
@@ -598,7 +598,7 @@ const CARGO_TRACKING_STYLE = `
 const CARGO_YEAR_DIALOG_STYLE = `
 	.cargo-year-dialog { border: 1px solid #c8d3e3; border-radius: 8px; padding: 20px 24px; min-width: 240px; }
 	.cargo-year-dialog h3 { margin: 0 0 12px; }
-	.cargo-year-select { width: 100%; padding: 6px; font-size: 14px; }
+	.cargo-year-select { width: 100%; padding: 6px; font-size: 22.4px; }
 	.cargo-year-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 `;
 document.head.insertAdjacentHTML("beforeend", `<style>${CARGO_YEAR_DIALOG_STYLE}</style>`);
@@ -856,7 +856,7 @@ function buildQuantityRowHtml(pqty, incargo, extraHtml = "") {
 				<div class="row-edit-field quantity-field">
 					<label class="quantity-part">
 						<input type="text" inputmode="numeric" class="row-edit-input qty-input" data-key="Pqty" value="${escapeHtml(pqty ?? "")}">
-						<span class="row-edit-label">Pallet</span>
+						<span class="row-edit-label">Plt</span>
 					</label>
 					<label class="quantity-part">
 						<input type="text" inputmode="numeric" class="row-edit-input qty-input" data-key="incargo" value="${escapeHtml(eaValue)}">
@@ -1072,7 +1072,7 @@ function openItemTablePopup(parentOverlay) {
 			<header class="row-edit-header">품목추가</header>
 			<div class="row-edit-body">
 				<table class="item-table">
-					<thead><tr><th>품명</th><th>Pallet</th><th>Ea</th><th>G/N</th><th></th></tr></thead>
+					<thead><tr><th>품명</th><th>Plt</th><th>Ea</th><th>G/N</th><th></th></tr></thead>
 					<tbody>${buildItemRowHtml(firstRow)}</tbody>
 				</table>
 				<button type="button" class="item-row-add">행 추가</button>
@@ -1123,7 +1123,7 @@ const BULK_REGISTER_COLUMNS = [
 	{ key: "count", label: "차순" },
 	{ key: "spec", label: "컨테이너유형" },
 	{ key: "description", label: "품명" },
-	{ key: "Pqty", label: "Pallet" },
+	{ key: "Pqty", label: "Plt" },
 	{ key: "incargo", label: "Ea" },
 	{ key: "layout", label: "Layout" },
 	{ key: "remark", label: "비고" }
