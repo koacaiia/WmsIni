@@ -26,6 +26,18 @@ body {
   margin-bottom: 12px;
 }
 
+.view-tabs-main,
+.view-tabs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.view-tabs-actions {
+  margin-left: auto;
+}
+
 .year-picker {
   display: flex;
   align-items: center;
@@ -219,13 +231,8 @@ body {
   border: 1px solid #cfd9e5;
   background: #fff;
   color: #2a3a4a;
-  border-radius: 999px;
-  padding: 6px 12px;
-  font-size: 19.1px;
-  cursor: pointer;
-}
-
-.sheet-upload-tab {
+  border-radius: 8px;
+  font-size: 16.08px;
   margin-left: auto;
 }
 
@@ -800,30 +807,6 @@ tbody tr {
   color: #c0392b;
 }
 
-.new-record-btn {
-  height: 28px;
-  margin-left: 8px;
-  padding: 0 12px;
-  border: 1px solid #5b8fd6;
-  border-radius: 6px;
-  background: #5b8fd6;
-  color: #ffffff;
-  font-size: 19.1px;
-  cursor: pointer;
-}
-
-.bulk-register-btn {
-  height: 28px;
-  margin-left: 8px;
-  padding: 0 12px;
-  border: 1px solid #5b8fd6;
-  border-radius: 6px;
-  background: #ffffff;
-  color: #2f5f9e;
-  font-size: 19.1px;
-  cursor: pointer;
-}
-
 .bulk-register-popup {
   width: min(720px, 92vw);
 }
@@ -886,24 +869,6 @@ tbody tr {
   margin: 4px 0 0;
   font-size: 19.1px;
   color: #2a3a4a;
-}
-
-.list-mode-btn,
-.summary-open-btn {
-  height: 28px;
-  margin-left: 8px;
-  padding: 0 12px;
-  border: 1px solid #5b8fd6;
-  border-radius: 6px;
-  background: #ffffff;
-  color: #2f5f9e;
-  font-size: 19.1px;
-  cursor: pointer;
-}
-
-.list-mode-btn.active {
-  background: #5b8fd6;
-  color: #ffffff;
 }
 
 .schedule-row-selected td {

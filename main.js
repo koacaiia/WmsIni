@@ -2081,7 +2081,7 @@ function renderTable() {
 	const viewTabsHtml = VIEW_TABS
 		.map(
 			(view) =>
-				`<button class="sheet-tab view-tab ${view.id === state.activeView ? "active" : ""}" type="button" data-view="${view.id}">${view.label}</button>`
+				`<button class="sheet-tab ${view.id === state.activeView ? "active" : ""}" type="button" data-view="${view.id}">${view.label}</button>`
 		)
 		.join("");
 	const activeReportTab = state.reportTabs.find((tab) => state.activeView === `report:${tab.id}`);
@@ -2099,22 +2099,28 @@ function renderTable() {
 				? `<section class="app-excel"></section>`
 				: `<section class="app-schedule"></section>`;
 	const summaryTabHtml = state.summaryTabOpen
-		? `<button class="sheet-tab view-tab ${state.activeView === "summary" ? "active" : ""}" type="button" data-view="summary">${SUMMARY_TAB_LABEL}</button>`
+		? `<button class="sheet-tab ${state.activeView === "summary" ? "active" : ""}" type="button" data-view="summary">${SUMMARY_TAB_LABEL}</button>`
 		: "";
 	const reportTabHtml = state.reportTabs
-		.map((tab) => `<span class="report-tab-wrap"><button class="sheet-tab view-tab ${state.activeView === `report:${tab.id}` ? "active" : ""}" type="button" data-view="report:${escapeHtml(tab.id)}">${escapeHtml(tab.label)}</button><button class="report-tab-close" type="button" data-report-id="${escapeHtml(tab.id)}" aria-label="탭 닫기">×</button></span>`)
+		.map((tab) => `<span class="report-tab-wrap"><button class="sheet-tab ${state.activeView === `report:${tab.id}` ? "active" : ""}" type="button" data-view="report:${escapeHtml(tab.id)}">${escapeHtml(tab.label)}</button><button class="report-tab-close" type="button" data-report-id="${escapeHtml(tab.id)}" aria-label="탭 닫기">×</button></span>`)
 		.join("");
 	const uploadTabHtml = state.excelUpload
-		? `<button class="sheet-tab view-tab ${state.activeView === "excel-upload" ? "active" : ""}" type="button" data-view="excel-upload" title="${escapeHtml(state.excelUpload.fileName)}">${escapeHtml(state.excelUpload.fileName)}</button>`
+		? `<button class="sheet-tab ${state.activeView === "excel-upload" ? "active" : ""}" type="button" data-view="excel-upload" title="${escapeHtml(state.excelUpload.fileName)}">${escapeHtml(state.excelUpload.fileName)}</button>`
 		: "";
 	const excelTabHtml = state.activeView === "schedule"
-		? `<button class="sheet-tab excel-export-tab" type="button" title="현재 스케줄 표를 Excel 파일로 내보내기">Excel File 생성</button>`
+		? `<button class="sheet-tab" id="excel-export-tab" type="button" title="현재 스케줄 표를 Excel 파일로 내보내기">Excel File 생성</button>`
 		: "";
-	const yearPickerHtml = state.activeView === "schedule"
-		? `<label class="year-picker">년도 <select class="year-select" aria-label="년도 선택">${buildYearOptionsHtml()}</select></label><button type="button" class="new-record-btn">신규자료+</button><button type="button" class="bulk-register-btn">일괄등록</button><button type="button" class="list-mode-btn" data-mode="edit">목록수정</button><button type="button" class="list-mode-btn" data-mode="delete">목록삭제</button><button type="button" class="summary-open-btn">입고요약</button><button type="button" class="list-mode-btn" data-mode="report">report(재고등록)</button></div>`
+	const yearPickerLabelHtml = state.activeView === "schedule"
+		? `<label class="year-picker">년도 <select class="year-select" aria-label="년도 선택">${buildYearOptionsHtml()}</select></label>`
+		: "";
+	const yearButtonsHtml = state.activeView === "schedule"
+		? `<button type="button" class="sheet-tab" id="new-record-btn">신규자료+</button><button type="button" class="sheet-tab" id="bulk-register-btn">일괄등록</button><button type="button" class="sheet-tab" id="list-mode-btn" data-mode="edit">목록수정</button><button type="button" class="sheet-tab" id="list-mode-btn" data-mode="delete">목록삭제</button><button type="button" class="sheet-tab" id="summary-open-btn">입고요약</button><button type="button" class="sheet-tab" id="list-mode-btn" data-mode="report">report(재고등록)</button>`
 		: "";
 	app.innerHTML = `
-		<div class="view-tabs">${viewTabsHtml}${summaryTabHtml}${reportTabHtml}${uploadTabHtml}${excelTabHtml}<span class="last-upload-time">최종 업로드: 확인 중</span>${yearPickerHtml}</div>
+		<div class="view-tabs">
+			<div class="view-tabs-main">${viewTabsHtml}${summaryTabHtml}${reportTabHtml}${uploadTabHtml}${excelTabHtml}<span class="last-upload-time">최종 업로드: 확인 중</span>${yearPickerLabelHtml}</div>
+			<div class="view-tabs-actions">${yearButtonsHtml}</div>
+		</div>
 		${contentHtml}
 	`;
 	loadLastUploadTime(app.querySelector(".last-upload-time"));
@@ -2144,17 +2150,22 @@ function renderTable() {
 
 	if (state.activeView === "schedule") {
 		loadScheduleView();
-		app.querySelector(".new-record-btn")?.addEventListener("click", openNewRecordPopup);
-		app.querySelector(".bulk-register-btn")?.addEventListener("click", openBulkRegisterPopup);
-		app.querySelector(".excel-export-tab")?.addEventListener("click", exportScheduleTableToExcel);
-		app.querySelectorAll(".list-mode-btn").forEach((button) => {
+		app.querySelector("#new-record-btn")?.addEventListener("click", openNewRecordPopup);
+		app.querySelector("#bulk-register-btn")?.addEventListener("click", openBulkRegisterPopup);
+		app.querySelector("#excel-export-tab")?.addEventListener("click", exportScheduleTableToExcel);
+		app.querySelectorAll("#list-mode-btn").forEach((button) => {
 			button.addEventListener("click", () => setListMode(button.dataset.mode));
 		});
 		updateListModeControls();
 	}
 
-	app.querySelector(".summary-open-btn")?.addEventListener("click", openSummaryTab);
-	app.querySelector(".report-save-btn")?.addEventListener("click", saveReportAsPdf);
+	app.querySelector("#summary-open-btn")?.addEventListener("click", openSummaryTab);
+	app.querySelector(".report-save-btn")?.addEventListener("click", () => {
+		const doc = app.querySelector(".report-frame")?.contentDocument;
+		if (doc) {
+			saveReportAsExcel(doc);
+		}
+	});
 	app.querySelector(".report-owner-stock-btn")?.addEventListener("click", () => registerStockFromReport(activeReportTab?.records ?? []));
 	app.querySelectorAll(".report-tab-close").forEach((button) => {
 		button.addEventListener("click", () => closeReportTab(button.dataset.reportId));
@@ -2166,7 +2177,7 @@ function renderTable() {
 		renderExcelUploadView();
 	}
 
-	Array.from(app.querySelectorAll(".view-tab[data-view]")).forEach((button) => {
+	Array.from(app.querySelectorAll(".sheet-tab[data-view]")).forEach((button) => {
 		button.addEventListener("click", () => {
 			state.activeView = button.dataset.view;
 			renderTable();
@@ -2881,7 +2892,7 @@ function getSelectedScheduleRecords() {
 
 function updateListModeControls() {
 	const mode = state.scheduleListMode;
-	app.querySelectorAll(".list-mode-btn").forEach((button) => {
+	app.querySelectorAll("#list-mode-btn").forEach((button) => {
 		button.classList.toggle("active", button.dataset.mode === mode);
 	});
 	app.querySelectorAll("tr[data-path]").forEach((row) => {
@@ -3662,14 +3673,378 @@ async function loadSummaryView() {
 	}
 }
 
-function saveReportAsPdf() {
-	const frame = app.querySelector(".report-frame");
-	const fileName = frame?.contentDocument?.title;
-	if (fileName) {
-		navigator.clipboard?.writeText(fileName).catch(() => {});
+const REPORT_PX_TO_PT = 0.75;
+// A4 landscape width (297mm = 841.89pt) minus 0.5in left and right page margins.
+const A4_LANDSCAPE_PRINT_WIDTH_PT = 841.89 - 72;
+
+function getReportNodeText(node) {
+	if (node.nodeType === Node.TEXT_NODE) {
+		return node.textContent;
 	}
-	frame?.contentWindow?.focus();
-	frame?.contentWindow?.print();
+	if (node.nodeType !== Node.ELEMENT_NODE || node.hidden || node.tagName === "BUTTON") {
+		return "";
+	}
+	if (node.tagName === "INPUT") {
+		return node.value ?? "";
+	}
+	if (node.tagName === "SELECT") {
+		return node.selectedOptions[0]?.textContent ?? "";
+	}
+	return Array.from(node.childNodes).map(getReportNodeText).join("");
+}
+
+const REPORT_XLSX_FOOTER_LOGO_HEIGHT_PT = 56.7;
+
+function getReportColumnName(index) {
+	let name = "";
+	for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+		name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
+	}
+	return name;
+}
+
+function buildReportSheetXml(tables, logo) {
+	const placed = [];
+	const rowHeights = new Map();
+	let rowOffset = 0;
+
+	tables.forEach(({ title, table }) => {
+		if (title) {
+			placed.push({ r: rowOffset, c: 0, uc: 0, ucSpan: 1, cell: null, text: title, colSpan: 1, rowSpan: 1 });
+			rowOffset++;
+		}
+		const rows = Array.from(table.rows).filter((row) => !row.hidden);
+		const occupied = new Set();
+		const meta = { tStart: rowOffset, tEnd: rowOffset + rows.length - 1, hEnd: -1, cols: 0, title, wide: REPORT_XLSX_WIDE_COLUMNS[title] ?? [] };
+		rows.forEach((row, localR) => {
+			const r = rowOffset + localR;
+			let c = 0;
+			Array.from(row.cells).forEach((cell) => {
+				while (occupied.has(`${localR},${c}`)) {
+					c++;
+				}
+				const colSpan = cell.colSpan || 1;
+				const rowSpan = cell.rowSpan || 1;
+				for (let dr = 0; dr < rowSpan; dr++) {
+					for (let dc = 0; dc < colSpan; dc++) {
+						occupied.add(`${localR + dr},${c + dc}`);
+					}
+				}
+				if (cell.tagName === "TH") {
+					meta.hEnd = Math.max(meta.hEnd, r);
+				}
+				const uc = reportUnitIndex(meta, c);
+				const ucEnd = reportUnitIndex(meta, c + colSpan);
+				placed.push({ r, c, uc, ucSpan: ucEnd - uc, cell, text: null, colSpan, rowSpan, table: meta });
+				meta.cols = Math.max(meta.cols, ucEnd);
+				c += colSpan;
+			});
+			rowHeights.set(r, row.getBoundingClientRect().height);
+		});
+		rowOffset += rows.length + 1;
+	});
+
+	const totalRows = Math.max(0, rowOffset - 1);
+	const colCount = Math.max(0, ...placed.map((item) => item.uc + item.ucSpan));
+	// Excel column width is in characters (Calibri 11: 7px per char + 5px padding); convert from the A4 point width.
+	const columnWidthPt = colCount ? A4_LANDSCAPE_PRINT_WIDTH_PT / colCount : 48;
+	const columnWidthChars = ((columnWidthPt / REPORT_PX_TO_PT) - 5) / 7;
+	const colsXml = Array.from({ length: colCount }, (_, index) => {
+		return `<col min="${index + 1}" max="${index + 1}" width="${columnWidthChars.toFixed(2)}" customWidth="1"/>`;
+	}).join("");
+	const styles = createReportStyleRegistry();
+	const owner = new Map();
+	placed.forEach((item) => {
+		if (!item.cell) {
+			return;
+		}
+		for (let dr = 0; dr < item.rowSpan; dr++) {
+			for (let dc = 0; dc < item.ucSpan; dc++) {
+				owner.set(`${item.r + dr},${item.uc + dc}`, item);
+			}
+		}
+	});
+	const sameCell = (r, c, item) => owner.get(`${r},${c}`) === item;
+	const cellXml = (r, c, styleKey, value, sides) => {
+		const s = styles.xfId(styleKey, sides);
+		const ref = `${getReportColumnName(c)}${r + 1}`;
+		return value
+			? `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${escapeHtml(value)}</t></is></c>`
+			: `<c r="${ref}" s="${s}"/>`;
+	};
+	const cellsByRow = Array.from({ length: totalRows }, () => []);
+	placed.forEach((item) => {
+		if (!item.cell) {
+			cellsByRow[item.r].push({ c: item.uc, xml: cellXml(item.r, item.uc, "cell-title", item.text, ["", "", "", ""]) });
+		}
+	});
+	owner.forEach((item, key) => {
+		const [r, c] = key.split(",").map(Number);
+		if (r >= totalRows) {
+			return;
+		}
+		const text = getReportNodeText(item.cell).replace(/\s+/g, " ").trim();
+		const isHead = item.cell.tagName === "TH";
+		const isTotal = item.cell.parentElement?.classList.contains("total");
+		const isSmallHead = isHead && item.table.title === "Detail_BL" && REPORT_XLSX_SMALL_HEAD_TEXT.test(text.replace(/\s/g, ""));
+		const styleKey = isSmallHead ? "cell-head-small" : isHead ? "cell-head" : isTotal ? "cell-total" : item.cell.classList.contains("left") ? "cell-left" : "cell-center";
+		const value = r === item.r && c === item.uc ? text : "";
+		const sides = [
+			sameCell(r, c - 1, item) ? "" : vEdgeStyle(item.table, c),
+			sameCell(r, c + 1, item) ? "" : vEdgeStyle(item.table, c + 1),
+			sameCell(r - 1, c, item) ? "" : hEdgeStyle(item.table, r),
+			sameCell(r + 1, c, item) ? "" : hEdgeStyle(item.table, r + 1)
+		];
+		cellsByRow[r].push({ c, xml: cellXml(r, c, styleKey, value, sides) });
+	});
+	const rowsXml = cellsByRow.map((cells, r) => {
+		const cellsXml = cells.sort((a, b) => a.c - b.c).map((entry) => entry.xml).join("");
+		const heightPt = (rowHeights.get(r) ?? 20) * REPORT_PX_TO_PT;
+		return `<row r="${r + 1}" ht="${heightPt.toFixed(2)}" customHeight="1">${cellsXml}</row>`;
+	}).join("");
+	const mergesXml = placed
+		.filter((item) => item.cell && (item.ucSpan > 1 || item.rowSpan > 1))
+		.map(({ r, uc, ucSpan, rowSpan }) => `<mergeCell ref="${getReportColumnName(uc)}${r + 1}:${getReportColumnName(uc + ucSpan - 1)}${r + rowSpan}"/>`)
+		.join("");
+	const lastColumn = getReportColumnName(Math.max(colCount, 1) - 1);
+	const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
+<dimension ref="A1:${lastColumn}${Math.max(totalRows, 1)}"/>
+<sheetViews><sheetView workbookViewId="0"/></sheetViews>
+<sheetFormatPr defaultRowHeight="15"/>
+<cols>${colsXml}</cols>
+<sheetData>${rowsXml}</sheetData>
+${mergesXml ? `<mergeCells count="${placed.filter((item) => item.cell && (item.ucSpan > 1 || item.rowSpan > 1)).length}">${mergesXml}</mergeCells>` : ""}
+<pageMargins left="0.5" right="0.5" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>
+<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
+${logo ? `<drawing r:id="rId1"/>` : ""}
+</worksheet>`;
+	return { sheetXml, drawingXml: logo ? buildReportLogoDrawing(logo, colCount, columnWidthPt, totalRows) : null, stylesXml: styles.xml() };
+}
+
+async function loadReportFooterLogo() {
+	try {
+		const response = await fetch("./fineLogo.png");
+		if (!response.ok) {
+			return null;
+		}
+		const data = new Uint8Array(await response.arrayBuffer());
+		const view = new DataView(data.buffer);
+		return { data, width: view.getUint32(16), height: view.getUint32(20) };
+	} catch {
+		return null;
+	}
+}
+
+// Anchors the logo in a cell-free area below the last row, right-aligned to the table's right edge.
+function buildReportLogoDrawing(logo, colCount, columnWidthPt, totalRows) {
+	const EMU_PER_PT = 12700;
+	const heightEmu = Math.round(REPORT_XLSX_FOOTER_LOGO_HEIGHT_PT * EMU_PER_PT);
+	const widthEmu = Math.round(heightEmu * logo.width / logo.height);
+	const tableWidthEmu = colCount * columnWidthPt * EMU_PER_PT;
+	const startEmu = Math.max(0, tableWidthEmu - widthEmu);
+	const colIndex = Math.floor(startEmu / (columnWidthPt * EMU_PER_PT));
+	const colOffEmu = Math.round(startEmu - colIndex * columnWidthPt * EMU_PER_PT);
+	const rowIndex = totalRows + 1;
+	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<xdr:oneCellAnchor><xdr:from><xdr:col>${colIndex}</xdr:col><xdr:colOff>${colOffEmu}</xdr:colOff><xdr:row>${rowIndex}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="${widthEmu}" cy="${heightEmu}"/>
+<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="fineLogo"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>
+<xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>
+<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${widthEmu}" cy="${heightEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>
+</xdr:wsDr>`;
+}
+
+const REPORT_XLSX_CELL_FORMATS = {
+	"cell-title": { fontId: 1, fillId: 0, horizontal: "left", wrap: false },
+	"cell-center": { fontId: 0, fillId: 0, horizontal: "center", wrap: true },
+	"cell-left": { fontId: 0, fillId: 0, horizontal: "left", wrap: true },
+	"cell-head": { fontId: 1, fillId: 2, horizontal: "center", wrap: true },
+	"cell-head-small": { fontId: 2, fillId: 2, horizontal: "center", wrap: true },
+	"cell-total": { fontId: 1, fillId: 0, horizontal: "center", wrap: true }
+};
+
+// Logical column indexes (per table title) that take two Excel grid units, i.e. twice the normal width.
+const REPORT_XLSX_WIDE_COLUMNS = { Detail_BL: [0], Detail_Container: [0, 1] };
+const REPORT_XLSX_SMALL_HEAD_TEXT = /^(과부족수량|실입고수량)$/;
+
+function reportUnitIndex(meta, logicalColumn) {
+	return logicalColumn + meta.wide.filter((index) => index < logicalColumn).length;
+}
+
+// Table outer sides are medium, header bottom and table bottom are double, inner lines are thin.
+function hEdgeStyle(meta, y) {
+	if (y === meta.tStart) {
+		return "medium";
+	}
+	if (y === meta.tEnd + 1 || (meta.hEnd >= 0 && y === meta.hEnd + 1)) {
+		return "double";
+	}
+	return "thin";
+}
+
+function vEdgeStyle(meta, x) {
+	return x === 0 || x === meta.cols ? "medium" : "thin";
+}
+
+function createReportStyleRegistry() {
+	const borders = ["<border><left/><right/><top/><bottom/><diagonal/></border>"];
+	const borderIds = new Map();
+	const xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
+	const xfIds = new Map();
+	const sideXml = (tag, style) => (style ? `<${tag} style="${style}"><color rgb="FF000000"/></${tag}>` : `<${tag}/>`);
+	return {
+		xfId(styleKey, sides) {
+			const key = `${styleKey}|${sides.join("|")}`;
+			if (xfIds.has(key)) {
+				return xfIds.get(key);
+			}
+			const format = REPORT_XLSX_CELL_FORMATS[styleKey];
+			let borderId = 0;
+			if (sides.some(Boolean)) {
+				const borderKey = sides.join("|");
+				if (!borderIds.has(borderKey)) {
+					const [l, r, t, b] = sides;
+					borders.push(`<border>${sideXml("left", l)}${sideXml("right", r)}${sideXml("top", t)}${sideXml("bottom", b)}<diagonal/></border>`);
+					borderIds.set(borderKey, borders.length - 1);
+				}
+				borderId = borderIds.get(borderKey);
+			}
+			const alignment = format.wrap
+				? `<alignment horizontal="${format.horizontal}" vertical="center" wrapText="1"/>`
+				: `<alignment horizontal="${format.horizontal}" vertical="center"/>`;
+			xfs.push(`<xf numFmtId="0" fontId="${format.fontId}" fillId="${format.fillId}" borderId="${borderId}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">${alignment}</xf>`);
+			xfIds.set(key, xfs.length - 1);
+			return xfs.length - 1;
+		},
+		xml() {
+			return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="7.7"/><name val="Calibri"/></font></fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"/><bgColor indexed="64"/></patternFill></fill></fills>
+<borders count="${borders.length}">${borders.join("")}</borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+		}
+	};
+}
+
+const REPORT_CRC32_TABLE = Array.from({ length: 256 }, (_, n) => {
+	let c = n;
+	for (let k = 0; k < 8; k++) {
+		c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+	}
+	return c >>> 0;
+});
+
+function calcReportCrc32(data) {
+	let crc = 0xffffffff;
+	for (const byte of data) {
+		crc = REPORT_CRC32_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+	}
+	return (crc ^ 0xffffffff) >>> 0;
+}
+
+// Builds an uncompressed (stored) zip package, which is a valid xlsx container.
+function buildReportZip(files) {
+	const encoder = new TextEncoder();
+	const chunks = [];
+	const centralChunks = [];
+	let offset = 0;
+	files.forEach(({ name, data }) => {
+		const nameBytes = encoder.encode(name);
+		const crc = calcReportCrc32(data);
+		const local = new DataView(new ArrayBuffer(30));
+		local.setUint32(0, 0x04034b50, true);
+		local.setUint16(4, 20, true);
+		local.setUint16(12, 0x21, true);
+		local.setUint32(14, crc, true);
+		local.setUint32(18, data.length, true);
+		local.setUint32(22, data.length, true);
+		local.setUint16(26, nameBytes.length, true);
+		chunks.push(new Uint8Array(local.buffer), nameBytes, data);
+
+		const central = new DataView(new ArrayBuffer(46));
+		central.setUint32(0, 0x02014b50, true);
+		central.setUint16(4, 20, true);
+		central.setUint16(6, 20, true);
+		central.setUint16(14, 0x21, true);
+		central.setUint32(16, crc, true);
+		central.setUint32(20, data.length, true);
+		central.setUint32(24, data.length, true);
+		central.setUint16(28, nameBytes.length, true);
+		central.setUint32(42, offset, true);
+		centralChunks.push(new Uint8Array(central.buffer), nameBytes);
+		offset += 30 + nameBytes.length + data.length;
+	});
+	const centralSize = centralChunks.reduce((sum, part) => sum + part.length, 0);
+	const end = new DataView(new ArrayBuffer(22));
+	end.setUint32(0, 0x06054b50, true);
+	end.setUint16(8, files.length, true);
+	end.setUint16(10, files.length, true);
+	end.setUint32(12, centralSize, true);
+	end.setUint32(16, offset, true);
+	return new Blob([...chunks, ...centralChunks, new Uint8Array(end.buffer)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
+const REPORT_XLSX_INCLUDE_LOGO = true;
+
+async function saveReportAsExcel(doc) {
+	const logo = REPORT_XLSX_INCLUDE_LOGO ? await loadReportFooterLogo() : null;
+	const tables = Array.from(doc.querySelectorAll("table")).map((table) => ({
+		title: table.previousElementSibling?.textContent.trim() || "",
+		table
+	}));
+	const { sheetXml, drawingXml, stylesXml } = buildReportSheetXml(tables, logo);
+	const encoder = new TextEncoder();
+	const xmlHeader = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n`;
+	const files = [
+		{
+			name: "[Content_Types].xml",
+			data: encoder.encode(`${xmlHeader}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${logo ? `<Default Extension="png" ContentType="image/png"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>` : ""}<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`)
+		},
+		{
+			name: "_rels/.rels",
+			data: encoder.encode(`${xmlHeader}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`)
+		},
+		{
+			name: "xl/workbook.xml",
+			data: encoder.encode(`${xmlHeader}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Report" sheetId="1" r:id="rId1"/></sheets></workbook>`)
+		},
+		{
+			name: "xl/_rels/workbook.xml.rels",
+			data: encoder.encode(`${xmlHeader}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`)
+		},
+		{ name: "xl/styles.xml", data: encoder.encode(stylesXml) },
+		{ name: "xl/worksheets/sheet1.xml", data: encoder.encode(sheetXml) }
+	];
+	if (logo) {
+		files.push(
+			{
+				name: "xl/worksheets/_rels/sheet1.xml.rels",
+				data: encoder.encode(`${xmlHeader}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>`)
+			},
+			{ name: "xl/drawings/drawing1.xml", data: encoder.encode(drawingXml) },
+			{
+				name: "xl/drawings/_rels/drawing1.xml.rels",
+				data: encoder.encode(`${xmlHeader}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>`)
+			},
+			{ name: "xl/media/image1.png", data: logo.data }
+		);
+	}
+
+	const blob = buildReportZip(files);
+	const url = URL.createObjectURL(blob);
+	const link = document.createElement("a");
+	link.href = url;
+	link.download = `${doc.title || "report"}.xlsx`;
+	document.body.append(link);
+	link.click();
+	link.remove();
+	URL.revokeObjectURL(url);
 }
 
 function createReportTab(records) {
