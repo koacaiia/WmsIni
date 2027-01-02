@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
-import { get, getDatabase, push, ref, remove, set } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
+import { get, getDatabase, push, ref, remove, set, update } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
 import { getToken, initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app-check.js";
 
@@ -387,9 +387,11 @@ function getScheduleFieldOptions(key, consignee = "") {
 	return [...values].sort((a, b) => a.localeCompare(b, "ko"));
 }
 
-function buildSelectOptionsHtml(options, value) {
+const DESCRIPTION_PLACEHOLDER = "품명 버튼 클릭시 직접 입력 가능";
+
+function buildSelectOptionsHtml(options, value, placeholder = "선택") {
 	return [
-		`<option value="">선택</option>`,
+		`<option value="">${escapeHtml(placeholder)}</option>`,
 		...options.map(
 			(option) => `<option value="${escapeHtml(option)}"${option === value ? " selected" : ""}>${escapeHtml(option)}</option>`
 		)
@@ -414,6 +416,9 @@ function buildSelectInputHtml(label, key, value, options) {
 
 function getLinkedFieldOptions(overlay, key) {
 	const consignee = key === "description" ? overlay.querySelector('[data-key="consignee"]')?.value.trim() ?? "" : "";
+	if (key === "description" && consignee && overlay.classList.contains("new-record-overlay")) {
+		return consigneeDescriptionCache.get(consignee) ?? [];
+	}
 	return getScheduleFieldOptions(key, consignee);
 }
 
@@ -426,7 +431,8 @@ function toggleSelectInput(toggleButton, overlay) {
 	const template = document.createElement("template");
 	if (isInputMode) {
 		const options = getLinkedFieldOptions(overlay, key);
-		template.innerHTML = `<select class="row-edit-select" data-key="${escapeHtml(key)}">${buildSelectOptionsHtml(options, options.includes(value) ? value : "")}</select>`;
+		const placeholder = key === "description" ? DESCRIPTION_PLACEHOLDER : "선택";
+		template.innerHTML = `<select class="row-edit-select" data-key="${escapeHtml(key)}">${buildSelectOptionsHtml(options, options.includes(value) ? value : "", placeholder)}</select>`;
 	} else {
 		template.innerHTML = buildTextControlHtml(key, value);
 	}
@@ -436,7 +442,9 @@ function toggleSelectInput(toggleButton, overlay) {
 		nextControl.focus();
 	}
 	toggleButton.setAttribute("aria-pressed", String(!isInputMode));
-	toggleButton.textContent = isInputMode ? "직접" : "선택";
+	if (!toggleButton.classList.contains("row-edit-label")) {
+		toggleButton.textContent = isInputMode ? "직접" : "선택";
+	}
 }
 
 function refreshDescriptionOptions(overlay, preserveCurrent = false) {
@@ -450,7 +458,7 @@ function refreshDescriptionOptions(overlay, preserveCurrent = false) {
 		options.push(currentValue);
 	}
 	const selectedValue = options.includes(currentValue) ? currentValue : "";
-	descriptionSelect.innerHTML = buildSelectOptionsHtml(options.sort((a, b) => a.localeCompare(b, "ko")), selectedValue);
+	descriptionSelect.innerHTML = buildSelectOptionsHtml(options.sort((a, b) => a.localeCompare(b, "ko")), selectedValue, DESCRIPTION_PLACEHOLDER);
 }
 
 function isWeekendDateString(dateString) {
@@ -830,7 +838,7 @@ async function extractBlPrefill(button, containerOnly) {
 	openCargoTrackingWindow(blNo, blYy);
 });
 
-function buildScheduleFieldHtml(key, label, value) {
+function buildScheduleFieldHtml(key, label, value, { descriptionPicker = false } = {}) {
 	if (key === "spec") {
 		return buildSpecFieldHtml(label, value);
 	}
@@ -839,6 +847,15 @@ function buildScheduleFieldHtml(key, label, value) {
 	}
 	if (key === "bl") {
 		return buildBlFieldHtml(label, value);
+	}
+	if (key === "description" && descriptionPicker) {
+		return `
+				<div class="row-edit-field">
+					<div class="select-input-controls">
+						<button type="button" class="row-edit-toggle row-edit-label" aria-pressed="false">${escapeHtml(label)}</button>
+						<select class="row-edit-select" data-key="description">${buildSelectOptionsHtml(getScheduleFieldOptions(key), value, DESCRIPTION_PLACEHOLDER)}</select>
+					</div>
+				</div>`;
 	}
 	if (key === "consignee" || key === "description") {
 		return buildSelectInputHtml(label, key, value, getScheduleFieldOptions(key));
@@ -851,7 +868,7 @@ function buildScheduleFieldHtml(key, label, value) {
 }
 
 function buildQuantityRowHtml(pqty, incargo, extraHtml = "") {
-	const [, eaValue = "", unit = ""] = String(incargo ?? "").match(/^(\d*)([GN]?)$/) ?? [];
+	const [, eaValue = ""] = String(incargo ?? "").match(/^(\d*)([GN]?)$/) ?? [];
 	return `
 				<div class="row-edit-field quantity-field">
 					<label class="quantity-part">
@@ -863,23 +880,29 @@ function buildQuantityRowHtml(pqty, incargo, extraHtml = "") {
 						<span class="row-edit-label">Ea</span>
 					</label>
 					${extraHtml}
+				</div>`;
+}
+
+function buildIncargoUnitHtml(incargo) {
+	const unit = String(incargo ?? "").match(/[GN]$/)?.[0] ?? "";
+	return `
 					<div class="incargo-unit-group">
 						<label><input type="radio" name="incargo-unit" value="G"${unit === "G" ? " checked" : ""}> G</label>
 						<label><input type="radio" name="incargo-unit" value="N"${unit === "N" ? " checked" : ""}> N</label>
-					</div>
-				</div>`;
+					</div>`;
 }
 
 const DES_GROUP_KEYS = new Set(["description", "Pqty", "incargo"]);
 const DES_GROUP_LABELS = new Set(["Layout"]);
 const DES_GROUP_PLACEHOLDER = "%%DES_GROUP%%";
 
-function buildFieldsWithQuantityHtml(getValue) {
+function buildFieldsWithQuantityHtml(getValue, { descriptionPicker = false } = {}) {
 	const groupParts = [];
 	const parts = [];
 	let quantityAdded = false;
 	let quantityIndex = -1;
 	let layoutHtml = "";
+	const fieldHtml = (key, label) => buildScheduleFieldHtml(key, label, getValue(key), { descriptionPicker });
 	Array.from(app.querySelectorAll(".schedule-table thead th[data-key]")).forEach((th) => {
 		const key = th.dataset.key;
 		const label = th.textContent.trim();
@@ -891,11 +914,14 @@ function buildFieldsWithQuantityHtml(getValue) {
 			quantityIndex = groupParts.length;
 			groupParts.push("");
 		} else if (label === "Layout") {
-			layoutHtml += buildScheduleFieldHtml(key, label, getValue(key));
+			layoutHtml += fieldHtml(key, label);
+		} else if (key === "description") {
+			const descriptionHtml = fieldHtml(key, label);
+			groupParts.push(descriptionHtml.replace('<div class="row-edit-field">', '<div class="row-edit-field description-unit-field">').replace(/<\/div>\s*$/, `${buildIncargoUnitHtml(getValue("incargo"))}</div>`));
 		} else if (DES_GROUP_KEYS.has(key) || DES_GROUP_LABELS.has(label)) {
-			groupParts.push(buildScheduleFieldHtml(key, label, getValue(key)));
+			groupParts.push(fieldHtml(key, label));
 		} else {
-			parts.push(buildScheduleFieldHtml(key, label, getValue(key)));
+			parts.push(fieldHtml(key, label));
 			return;
 		}
 		if (!parts.includes(DES_GROUP_PLACEHOLDER)) {
@@ -925,7 +951,10 @@ function bindScheduleFieldEvents(overlay) {
 	});
 	overlay.addEventListener("change", (event) => {
 		if (event.target.dataset.key === "consignee") {
-			refreshDescriptionOptions(overlay);
+			refreshNewRecordDescriptions(overlay).catch((error) => console.error("품명 목록 로드 실패", error));
+		}
+		if (event.target.dataset.key === "description" && overlay.classList.contains("new-record-overlay")) {
+			applyDescriptionRefToNewRecord(overlay).catch((error) => console.error("품명 정보 로드 실패", error));
 		}
 		if (event.target.matches('input[type="date"]')) {
 			syncDateLabel(event.target);
@@ -934,7 +963,9 @@ function bindScheduleFieldEvents(overlay) {
 	overlay.addEventListener("click", (event) => {
 		const groupToggle = event.target.closest(".des-group-toggle");
 		if (groupToggle) {
-			openItemTablePopup(overlay);
+			refreshNewRecordDescriptions(overlay)
+				.catch((error) => console.error("품명 목록 로드 실패", error))
+				.finally(() => openItemTablePopup(overlay));
 			return;
 		}
 		const toggleButton = event.target.closest(".row-edit-toggle");
@@ -1027,17 +1058,25 @@ function applyNewRecordPrefill(overlay, prefill) {
 	}
 }
 
-function buildItemRowHtml(values) {
+function buildItemDescriptionControlHtml(value, descriptionOptions, textMode) {
+	if (textMode) {
+		return `<input type="text" class="row-edit-input" data-item="description" value="${escapeHtml(value)}">`;
+	}
+	const options = value && !descriptionOptions.includes(value) ? [...descriptionOptions, value] : descriptionOptions;
+	return `<select class="row-edit-select" data-item="description">${buildSelectOptionsHtml(options, value)}</select>`;
+}
+
+function buildItemRowHtml(values, descriptionOptions = [], textMode = false) {
 	const unitOptions = ["G", "N"]
 		.map((unit) => `<option value="${unit}"${unit === values.unit ? " selected" : ""}>${unit}</option>`)
 		.join("");
 	return `
 		<tr>
-			<td><input type="text" class="row-edit-input" data-item="description" value="${escapeHtml(values.description)}"></td>
+			<td>${buildItemDescriptionControlHtml(values.description, descriptionOptions, textMode)}</td>
 			<td><input type="text" inputmode="numeric" class="row-edit-input qty-input" data-item="Pqty" value="${escapeHtml(values.Pqty)}"></td>
 			<td><input type="text" inputmode="numeric" class="row-edit-input qty-input" data-item="incargo" value="${escapeHtml(values.incargo)}"></td>
 			<td><select class="row-edit-select" data-item="unit">${unitOptions}</select></td>
-			<td><button type="button" class="item-row-remove">삭제</button></td>
+			<th>Layout</th>
 		</tr>`;
 }
 
@@ -1058,6 +1097,7 @@ function openItemTablePopup(parentOverlay) {
 	document.querySelector(".item-table-overlay")?.remove();
 	const parentPopup = parentOverlay.querySelector(".new-record-popup");
 	const pick = (selector, fallback = "") => parentOverlay.querySelector(selector)?.value ?? fallback;
+	const descriptionOptions = getLinkedFieldOptions(parentOverlay, "description");
 	const firstRow = {
 		description: pick('[data-key="description"]'),
 		Pqty: pick('[data-key="Pqty"]'),
@@ -1072,10 +1112,13 @@ function openItemTablePopup(parentOverlay) {
 			<header class="row-edit-header">품목추가</header>
 			<div class="row-edit-body">
 				<table class="item-table">
-					<thead><tr><th>품명</th><th>Plt</th><th>Ea</th><th>G/N</th><th></th></tr></thead>
-					<tbody>${buildItemRowHtml(firstRow)}</tbody>
+					<thead><tr><th><button type="button" class="item-description-header-btn">품명</button></th><th>Plt</th><th>Ea</th><th>G/N</th><th>Layout</th></tr></thead>
+					<tbody>${buildItemRowHtml(firstRow, descriptionOptions)}</tbody>
 				</table>
-				<button type="button" class="item-row-add">행 추가</button>
+				<div class="item-table-actions">
+					<button type="button" class="item-row-add">행 추가</button>
+					<button type="button" class="item-row-remove">삭제</button>
+				</div>
 			</div>
 			<footer class="row-edit-footer">
 				<button type="button" class="item-table-close">닫기</button>
@@ -1083,6 +1126,8 @@ function openItemTablePopup(parentOverlay) {
 		</div>
 	`;
 	document.body.append(overlay);
+	const consigneeValue = () => parentOverlay.querySelector('[data-key="consignee"]')?.value.trim() ?? "";
+	applyDescriptionRefToItemRow(overlay.querySelector("tbody tr"), consigneeValue()).catch((error) => console.error("품명 정보 로드 실패", error));
 
 	const popup = overlay.querySelector(".item-table-popup");
 	const gap = 12;
@@ -1100,10 +1145,19 @@ function openItemTablePopup(parentOverlay) {
 		overlay.remove();
 	};
 	overlay.addEventListener("click", (event) => {
-		if (event.target.closest(".item-row-add")) {
-			tbody.insertAdjacentHTML("beforeend", buildItemRowHtml({ description: "", Pqty: "", incargo: "", unit: "G" }));
+		if (event.target.closest(".item-description-header-btn")) {
+			const textMode = overlay.dataset.descMode !== "text";
+			overlay.dataset.descMode = textMode ? "text" : "select";
+			event.target.closest(".item-description-header-btn").setAttribute("aria-pressed", String(textMode));
+			tbody.querySelectorAll('[data-item="description"]').forEach((control) => {
+				const template = document.createElement("template");
+				template.innerHTML = buildItemDescriptionControlHtml(control.value.trim(), descriptionOptions, textMode);
+				control.replaceWith(template.content.firstElementChild);
+			});
+		} else if (event.target.closest(".item-row-add")) {
+			tbody.insertAdjacentHTML("beforeend", buildItemRowHtml({ description: "", Pqty: "", incargo: "", unit: "G" }, descriptionOptions, overlay.dataset.descMode === "text"));
 		} else if (event.target.closest(".item-row-remove")) {
-			event.target.closest("tr").remove();
+			tbody.querySelector("tr:last-child")?.remove();
 		} else if (event.target.closest(".item-table-close")) {
 			closeItemPopup();
 		}
@@ -1111,6 +1165,11 @@ function openItemTablePopup(parentOverlay) {
 	overlay.addEventListener("input", (event) => {
 		if (event.target.matches(".qty-input")) {
 			event.target.value = event.target.value.replace(/\D/g, "");
+		}
+	});
+	overlay.addEventListener("change", (event) => {
+		if (event.target.dataset.item === "description") {
+			applyDescriptionRefToItemRow(event.target.closest("tr"), consigneeValue()).catch((error) => console.error("품명 정보 로드 실패", error));
 		}
 	});
 }
@@ -1540,24 +1599,11 @@ async function uploadSelectedExcelRows() {
 	if (!window.confirm(`선택된 ${records.length}건을 업로드합니다.\n\n계속하시겠습니까?`)) {
 		return;
 	}
-	const existing = [];
-	for (const record of records) {
-		const snapshot = await get(ref(state.database, buildScheduleRecordPath(record.date, record.consignee, getScheduleNodeKey(record))));
-		if (snapshot.exists()) {
-			existing.push(record.description);
-		}
-	}
-	if (existing.length && !window.confirm(`이미 등록된 품명 ${existing.length}건을 덮어씁니다.\n\n${existing.join(", ")}\n\n계속하시겠습니까?`)) {
+	if (!confirmOverwriteScheduleRecords(await findExistingScheduleRecords(records))) {
 		return;
 	}
 	try {
-		// Sequential upload, one node per selected row.
-		for (const record of records) {
-			await set(
-				ref(state.database, buildScheduleRecordPath(record.date, record.consignee, getScheduleNodeKey(record))),
-				{ ...buildScheduleNodeValue(record), working: "" }
-			);
-		}
+		await writeScheduleRecords(records);
 	} catch (error) {
 		showToast(error.message || "업로드 중 오류가 발생했습니다.");
 		return;
@@ -1751,124 +1797,121 @@ async function submitStockDetail(section) {
 	}
 }
 
+// Loads the consignee keys of BaseRef/consigneeRef for the new-record consignee select.
+async function loadConsigneeRefKeys() {
+	const snapshot = await get(ref(state.database, "DeptName/WareHouseDept2/BaseRef/consigneeRef"));
+	return Object.keys(snapshot.val() ?? {}).sort((a, b) => a.localeCompare(b, "ko"));
+}
+
+// Description options of the selected consignee: the keys under BaseRef/consigneeRef/{consignee}.
+const consigneeDescriptionCache = new Map();
+
+async function refreshNewRecordDescriptions(overlay) {
+	const consignee = overlay.querySelector('[data-key="consignee"]')?.value.trim() ?? "";
+	const isNewRecord = overlay.classList.contains("new-record-overlay");
+	if (isNewRecord && consignee && !/[.#$[\]/]/.test(consignee) && !consigneeDescriptionCache.has(consignee)) {
+		const snapshot = await get(ref(state.database, `DeptName/WareHouseDept2/BaseRef/consigneeRef/${consignee}`));
+		consigneeDescriptionCache.set(consignee, Object.keys(snapshot.val() ?? {}).sort((a, b) => a.localeCompare(b, "ko")));
+	}
+	refreshDescriptionOptions(overlay);
+}
+
+// Reads { layout, grocery } stored under BaseRef/consigneeRef/{consignee}/{description}.
+async function loadDescriptionRef(consignee, description) {
+	if (!consignee || !description || /[.#$[\]/]/.test(consignee + description)) {
+		return null;
+	}
+	const snapshot = await get(ref(state.database, `DeptName/WareHouseDept2/BaseRef/consigneeRef/${consignee}/${description}`));
+	return snapshot.val();
+}
+
+async function applyDescriptionRefToNewRecord(overlay) {
+	const description = overlay.querySelector('[data-key="description"]')?.value.trim() ?? "";
+	const consignee = overlay.querySelector('[data-key="consignee"]')?.value.trim() ?? "";
+	const value = await loadDescriptionRef(consignee, description);
+	const layoutInput = overlay.querySelector('[data-key="layout"]');
+	if (layoutInput) {
+		const layout = value?.layout ?? "";
+		layoutInput.value = layout;
+	}
+	const grocery = String(value?.grocery ?? "").toUpperCase();
+	const unitRadio = overlay.querySelector(`input[name="incargo-unit"][value="${grocery}"]`);
+	if (unitRadio) {
+		unitRadio.checked = true;
+	}
+}
+
+async function applyDescriptionRefToItemRow(row, consignee) {
+	const descriptionSelect = row.querySelector('[data-item="description"]');
+	const description = descriptionSelect.value.trim();
+	const value = await loadDescriptionRef(consignee, description);
+	if (descriptionSelect.value.trim() !== description) {
+		return;
+	}
+	row.querySelector("th").textContent = value?.layout || "Layout";
+	const grocery = String(value?.grocery ?? "").toUpperCase();
+	if (grocery === "G" || grocery === "N") {
+		row.querySelector('[data-item="unit"]').value = grocery;
+	}
+}
+
 function openNewRecordPopup(prefill = {}) {
 	const fieldHeaders = Array.from(app.querySelectorAll(".schedule-table thead th[data-key]"));
 	if (!fieldHeaders.length || document.querySelector(".new-record-overlay")) {
 		return;
 	}
 	const today = getTodayDateString();
-	const fieldsHtml = buildFieldsWithQuantityHtml((key) => (key === "date" ? today : (prefill[key] ?? "")));
+	const fieldsHtml = buildFieldsWithQuantityHtml((key) => (key === "date" ? today : (prefill[key] ?? "")), { descriptionPicker: true });
 
 	const overlay = document.createElement("div");
 	overlay.className = "row-edit-overlay new-record-overlay";
 	overlay.innerHTML = `
 		<div class="row-edit-popup new-record-popup" role="dialog" aria-modal="true" aria-label="신규자료">
-			<header class="row-edit-header">신규자료</header>
+			<header class="row-edit-header">신규자료<span class="new-record-message"></span></header>
 			<div class="row-edit-body">
 				${fieldsHtml}
-				<div class="new-list-builder" hidden>
-					<label class="row-edit-field">
-						<span class="row-edit-label">수량</span>
-						<input type="number" min="1" step="1" class="row-edit-input new-list-count">
-					</label>
-					<div class="new-list-type">
-						<label><input type="radio" name="new-list-type" value="container"> Container</label>
-						<label><input type="radio" name="new-list-type" value="description"> 품명</label>
-					</div>
-					<p class="new-list-preview"></p>
-				</div>
-				<ol class="new-list"></ol>
-				<p class="new-record-path"></p>
 			</div>
 			<footer class="row-edit-footer">
-				<span class="new-record-message"></span>
-				<button type="button" class="des-group-toggle">품목추가</button>
-				<button type="button" class="new-record-cancel">취소</button>
-				<button type="button" class="row-edit-save new-record-save">저장</button>
-				<button type="button" class="new-record-add-list">목록추가</button>
+				<div class="new-record-add-group">
+					<button type="button" class="des-group-toggle">품목추가</button>
+				</div>
+				<div class="new-record-action-group">
+					<button type="button" class="new-record-cancel">취소</button>
+					<button type="button" class="row-edit-save new-record-save">저장</button>
+				</div>
 			</footer>
 		</div>
 	`;
 	document.body.append(overlay);
 	bindScheduleFieldEvents(overlay);
 	applyNewRecordPrefill(overlay, prefill);
+	loadConsigneeRefKeys()
+		.then((keys) => {
+			const consigneeSelect = overlay.querySelector('select[data-key="consignee"]');
+			if (!consigneeSelect) {
+				return;
+			}
+			const current = consigneeSelect.value;
+			const options = current && !keys.includes(current) ? [...keys, current] : keys;
+			consigneeSelect.innerHTML = buildSelectOptionsHtml(options, current);
+			refreshNewRecordDescriptions(overlay).catch((error) => console.error("품명 목록 로드 실패", error));
+		})
+		.catch((error) => console.error("화주 목록 로드 실패", error));
 	makePopupDraggable(overlay);
 
-	const builder = overlay.querySelector(".new-list-builder");
-	const countInput = overlay.querySelector(".new-list-count");
-	const preview = overlay.querySelector(".new-list-preview");
-	const listEl = overlay.querySelector(".new-list");
 	const messageEl = overlay.querySelector(".new-record-message");
-	const items = [];
-
 	const collectForm = () => collectFormValues(overlay);
-	// Shows the Firebase path (key included) that the current form will be saved to.
-	const pathEl = overlay.querySelector(".new-record-path");
-	const updateStoragePath = () => {
-		const values = collectForm();
-		if (!values.date || !values.consignee) {
-			pathEl.textContent = "";
-			return;
-		}
-		const key = getScheduleNodeKey(values);
-		pathEl.textContent = `저장 경로: ${buildScheduleRecordPath(values.date, values.consignee, key)}`;
-	};
-	overlay.addEventListener("input", updateStoragePath);
-	overlay.addEventListener("change", updateStoragePath);
-	updateStoragePath();
-	const getBatch = () => {
-		const field = overlay.querySelector('input[name="new-list-type"]:checked')?.value;
-		const count = Number(countInput.value);
-		if (!field || !Number.isInteger(count) || count < 1) {
-			return null;
-		}
-		const base = collectForm()[field] ?? "";
-		return { field, texts: Array.from({ length: count }, (_, index) => `${base}+${index + 1}`) };
-	};
-	const updatePreview = () => {
-		const batch = getBatch();
-		preview.textContent = batch ? `미리보기: ${batch.texts.join(", ")}` : "";
-	};
-	const renderItems = () => {
-		listEl.innerHTML = items
-			.map((item) => `<li>${escapeHtml(item.field === "container" ? "Container" : "품명")}: ${escapeHtml(item.text)}</li>`)
-			.join("");
-	};
 	const showMessage = (text) => {
 		messageEl.textContent = text;
 	};
-	const addToList = () => {
-		if (builder.hidden) {
-			builder.hidden = false;
-			countInput.focus();
-			return;
-		}
-		const batch = getBatch();
-		if (!batch) {
-			showMessage("수량과 Container/품명을 선택해 주세요.");
-			return;
-		}
-		const form = collectForm();
-		batch.texts.forEach((text) => {
-			items.push({ field: batch.field, text, record: { ...form, [batch.field]: text } });
-		});
-		countInput.value = "";
-		overlay.querySelectorAll('input[name="new-list-type"]').forEach((radio) => {
-			radio.checked = false;
-		});
-		builder.hidden = true;
-		updatePreview();
-		showMessage("");
-		renderItems();
-	};
 	const saveRecords = async () => {
 		const cargoContainers = overlay.cargoContainers ?? [];
-		const itemRecords = items.length ? [] : collectItemTableRecords(overlay);
-		const useCargoContainers = !items.length && !itemRecords.length && cargoContainers.length > 1;
-		const rawRecords = items.length
-			? items.map((item) => item.record)
-			: itemRecords.length
-				? itemRecords
+		const itemRecords = collectItemTableRecords(overlay);
+		const useCargoContainers = !itemRecords.length && cargoContainers.length > 1;
+		const formRecord = collectForm();
+		const hasFormEntry = ["description", "Pqty", "incargo"].some((key) => String(formRecord[key] ?? "").trim());
+		const rawRecords = itemRecords.length
+			? [...(hasFormEntry ? [formRecord] : []), ...itemRecords]
 			: useCargoContainers
 				? cargoContainers.map((container) => ({
 					...collectForm(),
@@ -1905,31 +1948,25 @@ function openNewRecordPopup(prefill = {}) {
 			if (!window.confirm(`총 ${cargoContainers.length}개 컨테이너를 저장합니다.\n\n${list}\n\n저장하시겠습니까?`)) {
 				return;
 			}
+		} else {
+			const list = records
+				.map((record, index) => `${index + 1}. ${record.date} / ${record.consignee} / ${record.container} / ${record.bl} / ${record.description} / Plt ${record.Pqty || "-"} / Ea ${record.incargo || "-"}`)
+				.join("\n");
+			if (!window.confirm(`총 ${records.length}건을 저장합니다.\n\n${list}\n\n저장하시겠습니까?`)) {
+				return;
+			}
 		}
 
 		const saveButton = overlay.querySelector(".new-record-save");
 		saveButton.disabled = true;
 		try {
-			if (itemRecords.length) {
-				const existingCount = [];
-				for (const record of records) {
-					const path = buildScheduleRecordPath(record.date, record.consignee, getScheduleNodeKey(record));
-					const snapshot = await get(ref(state.database, path));
-					if (snapshot.exists()) {
-						existingCount.push(record.description);
-					}
-				}
-				if (existingCount.length && !window.confirm(`이미 등록된 품명 ${existingCount.length}건을 덮어씁니다.\n\n${existingCount.join(", ")}\n\n계속하시겠습니까?`)) {
-					saveButton.disabled = false;
-					return;
-				}
+			if (itemRecords.length && !confirmOverwriteScheduleRecords(await findExistingScheduleRecords(records))) {
+				saveButton.disabled = false;
+				return;
 			}
-			for (const [index, record] of records.entries()) {
-				showMessage(`저장 중 ${index + 1}/${records.length}`);
-				await set(
-					ref(state.database, buildScheduleRecordPath(record.date, record.consignee, getScheduleNodeKey(record))),
-					{ ...buildScheduleNodeValue(record), working: "" }
-				);
+			await writeScheduleRecords(records, (index) => showMessage(`저장 중 ${index + 1}/${records.length}`));
+			for (const record of records) {
+				await registerConsigneeDescriptionRef(record);
 			}
 		} catch (error) {
 			saveButton.disabled = false;
@@ -1946,15 +1983,11 @@ function openNewRecordPopup(prefill = {}) {
 		await loadScheduleView({ refresh: true });
 	};
 
-	overlay.addEventListener("input", updatePreview);
-	overlay.addEventListener("change", updatePreview);
 	overlay.addEventListener("click", (event) => {
 		if (event.target.closest(".new-record-cancel")) {
 			overlay.remove();
 		} else if (event.target.closest(".new-record-save")) {
 			saveRecords();
-		} else if (event.target.closest(".new-record-add-list")) {
-			addToList();
 		}
 	});
 }
@@ -2590,7 +2623,14 @@ function moveZeroSpecRowsToEnd(items) {
 		}
 		placed.add(key);
 		const group = groups.get(key);
-		result.push(...group.filter((member) => !isZeroSpec(member)), ...group.filter(isZeroSpec));
+		// Within a container group: Plt ascending with Plt 0 last; spec 0 rows stay after the others.
+		const pltOf = ({ record }) => Number(String(record.Pqty ?? "").replace(/[^0-9.-]/g, "")) || 0;
+		const isZeroPlt = (member) => !(pltOf(member) > 0);
+		const byPlt = (a, b) => Number(isZeroPlt(a)) - Number(isZeroPlt(b)) || pltOf(a) - pltOf(b);
+		result.push(
+			...group.filter((member) => !isZeroSpec(member)).sort(byPlt),
+			...group.filter(isZeroSpec).sort(byPlt)
+		);
 	});
 	return result;
 }
@@ -2848,6 +2888,43 @@ function getScheduleRecordData(record) {
 	return data;
 }
 
+// Builds BaseRef/consigneeRef as { [consignee]: description } from the InCargo leaf records of a year.
+// Run from the browser console: window.syncConsigneeRef("2026")
+async function syncConsigneeRef(year = "2026") {
+	const snapshot = await get(ref(state.database, `${INCARGO_ROOT_PATH}/${year}`));
+	const records = collectScheduleRecords(snapshot.val(), `${INCARGO_ROOT_PATH}/${year}`);
+	const consigneeMap = {};
+	records.forEach(({ consignee, description }) => {
+		const key = String(consignee ?? "").trim();
+		const value = String(description ?? "").trim();
+		if (key && value && !/[.#$\[\]\/]/.test(key)) {
+			consigneeMap[key] = value;
+		}
+	});
+	await update(ref(state.database, "DeptName/WareHouseDept2/BaseRef/consigneeRef"), consigneeMap);
+	return consigneeMap;
+}
+window.syncConsigneeRef = syncConsigneeRef;
+
+// Moves every child of InCargo/Consignee into BaseRef/consigneeRef in one atomic multi-path update.
+// Run from the browser console: window.moveConsigneeNodes()
+async function moveConsigneeNodes() {
+	const basePath = "DeptName/WareHouseDept2";
+	const snapshot = await get(ref(state.database, `${basePath}/InCargo/Consignee`));
+	const children = snapshot.val() ?? {};
+	const keys = Object.keys(children);
+	if (!keys.length) {
+		return 0;
+	}
+	const updates = { [`${basePath}/InCargo/Consignee`]: null };
+	keys.forEach((key) => {
+		updates[`${basePath}/BaseRef/consigneeRef/${key}`] = children[key];
+	});
+	await update(ref(state.database), updates);
+	return keys.length;
+}
+window.moveConsigneeNodes = moveConsigneeNodes;
+
 function getScheduleRecordError(record) {
 	const isUndecided = record.date === UNDECIDED_DATE;
 	if ((!isUndecided && !/^\d{4}-\d{2}-\d{2}$/.test(record.date ?? "")) || !record.consignee) {
@@ -2882,6 +2959,38 @@ function buildScheduleNodeValue(record) {
 	const { _path, keyValue, refValue, ...data } = record;
 	const fullPath = buildScheduleRecordPath(record.date, record.consignee, getScheduleNodeKey(record));
 	return { ...data, refValue: fullPath };
+}
+
+// Returns the records whose target node already exists in Firebase.
+async function findExistingScheduleRecords(records) {
+	const existing = [];
+	for (const record of records) {
+		const snapshot = await get(ref(state.database, buildScheduleRecordPath(record.date, record.consignee, getScheduleNodeKey(record))));
+		if (snapshot.exists()) {
+			existing.push(record);
+		}
+	}
+	return existing;
+}
+
+// Asks before overwriting existing records. Returns true when saving may continue.
+function confirmOverwriteScheduleRecords(existing) {
+	if (!existing.length) {
+		return true;
+	}
+	const names = existing.map((record) => record.description).join(", ");
+	return window.confirm(`이미 등록된 품명 ${existing.length}건을 덮어씁니다.\n\n${names}\n\n계속하시겠습니까?`);
+}
+
+// Writes records one node at a time. onProgress(index) is called before each write.
+async function writeScheduleRecords(records, onProgress) {
+	for (const [index, record] of records.entries()) {
+		onProgress?.(index);
+		await set(
+			ref(state.database, buildScheduleRecordPath(record.date, record.consignee, getScheduleNodeKey(record))),
+			{ ...buildScheduleNodeValue(record), working: "" }
+		);
+	}
 }
 
 function getSelectedScheduleRecords() {
@@ -3001,8 +3110,8 @@ function openScheduleEditPopup(record, sequence) {
 				return;
 			}
 			if (action === "reregister") {
-				const snapshot = await get(ref(state.database, buildScheduleRecordPath(values.date, values.consignee, getScheduleNodeKey(values))));
-				if (snapshot.exists()) {
+				const existing = await findExistingScheduleRecords([values]);
+				if (existing.length) {
 					showMessage("같은 키의 자료가 이미 있어 재등록할 수 없습니다. 날짜·BL·품명·수량 중 하나를 변경해 주세요.");
 					return;
 				}
@@ -3023,11 +3132,28 @@ function openScheduleEditPopup(record, sequence) {
 	});
 }
 
+// Stores { layout, grocery } under BaseRef/consigneeRef/{consignee}/{description}.
+// grocery is taken from the G/N suffix of incargo and defaults to "G" when no suffix exists.
+async function registerConsigneeDescriptionRef(values) {
+	const consignee = String(values.consignee ?? "").trim();
+	const description = String(values.description ?? "").trim();
+	if (!consignee || !description) {
+		return;
+	}
+	const refValue = {
+		layout: String(values.layout ?? "").trim(),
+		grocery: /[GN]$/.test(values.incargo ?? "") ? values.incargo.slice(-1) : "G",
+	};
+	await update(ref(state.database, `DeptName/WareHouseDept2/BaseRef/consigneeRef/${consignee}/${description}`), refValue);
+	consigneeDescriptionCache.delete(consignee);
+}
+
 async function registerEditedScheduleRecordCopy(values) {
 	await set(
 		ref(state.database, buildScheduleRecordPath(values.date, values.consignee, getScheduleNodeKey(values))),
 		buildScheduleNodeValue(values)
 	);
+	await registerConsigneeDescriptionRef(values);
 }
 
 async function saveEditedScheduleRecord(record, values) {

@@ -521,7 +521,7 @@ tbody tr {
 
 .item-table-popup {
   position: fixed;
-  width: 340px;
+  width: 994px;
   pointer-events: auto;
 }
 
@@ -534,6 +534,12 @@ tbody tr {
 .item-table th,
 .item-table td {
   padding: 2px 4px;
+}
+
+.item-table-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .row-edit-popup {
@@ -576,14 +582,37 @@ tbody tr {
 }
 
 .row-edit-field > :not(.row-edit-label):not(.date-label) {
-  flex: 2 1 0;
+  flex: 3 1 0;
+  min-width: 0;
+}
+
+.row-edit-field > .incargo-unit-group {
+  flex: 0 0 auto;
+}
+
+.description-unit-field {
+  display: grid;
+  grid-template-columns: 4fr 1fr;
+  column-gap: 5%;
+}
+
+.description-unit-field > .select-input-controls,
+.description-unit-field > .incargo-unit-group {
   min-width: 0;
 }
 
 .quantity-field {
   display: grid;
-  grid-template-columns: 1fr 1fr 2fr 1fr;
+  grid-template-columns: 1.5fr 2.5fr 3fr;
   gap: 8px;
+}
+
+.quantity-field > .row-edit-field {
+  font-size: 0.64em;
+}
+
+.quantity-field > .row-edit-field .row-edit-label {
+  font-size: 10px;
 }
 
 .quantity-part {
@@ -600,6 +629,7 @@ tbody tr {
   display: flex;
   gap: 8px;
   min-width: 0;
+  padding: 0 5% 0 0;
 }
 
 .incargo-unit-group label {
@@ -659,7 +689,7 @@ tbody tr {
   background: #fff;
   color: #2d5ea8;
   font: inherit;
-  font-size: 14.4px;
+  font-size: 11.52px;
   letter-spacing: -0.3px;
   white-space: nowrap;
   text-overflow: clip;
@@ -800,6 +830,34 @@ tbody tr {
   color: #ffffff;
 }
 
+.new-record-popup .row-edit-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.new-record-popup .row-edit-header .new-record-message {
+  margin-left: auto;
+  font-size: 9.55px;
+  font-weight: 400;
+  color: #c0392b;
+}
+
+.row-edit-footer .new-record-add-group,
+.row-edit-footer .new-record-action-group {
+  display: flex;
+  gap: 8px;
+}
+
+.row-edit-footer .new-record-add-group {
+  justify-content: flex-start;
+  margin-right: auto;
+}
+
+.row-edit-footer .new-record-action-group {
+  justify-content: flex-end;
+}
+
 .row-edit-footer .new-record-message {
   flex: 1 1 auto;
   margin-right: auto;
@@ -921,53 +979,6 @@ tbody tr {
   vertical-align: middle;
   cursor: pointer;
 }
-
-.new-list-builder {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px dashed #d5dee8;
-}
-
-.new-list-builder[hidden] {
-  display: none;
-}
-
-.new-list-builder .row-edit-field {
-  flex: 1 1 100%;
-  margin-bottom: 0;
-}
-
-.new-list-type {
-  display: flex;
-  gap: 12px;
-  font-size: 20.8px;
-}
-
-.new-list-type label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.new-list-preview {
-  flex: 1 1 100%;
-  margin: 0;
-  font-size: 19.1px;
-  color: #3f4f60;
-  word-break: break-all;
-}
-
-.new-list {
-  max-height: 160px;
-  margin: 8px 0 0;
-  padding-left: 20px;
-  overflow-y: auto;
-  font-size: 19.1px;
-}
-
 
 .report-tab-wrap {
   display: inline-flex;
